@@ -739,7 +739,7 @@ export function SiteHeader({ categoryTree }: { categoryTree?: ShopCategoryNavNod
   );
 }
 
-export function SiteFooter() {
+export function SiteFooter({ hideFloatingZalo = false }: { hideFloatingZalo?: boolean } = {}) {
   const pathname = usePathname() || "";
   const [theme, setTheme] = useState<AppearanceTheme | null>(null);
   const dealsNavHref = useDealsNavHref();
@@ -766,7 +766,7 @@ export function SiteFooter() {
 
   return (
     <>
-    <ZaloFloatButton href={zaloHref(footer.zalo || footer.phone)} />
+    {!hideFloatingZalo && <ZaloFloatButton href={zaloHref(footer.zalo || footer.phone)} />}
     <footer data-scroll-reveal
       id="ve-chung-toi"
       className="relative isolate mt-12 overflow-hidden border-t border-[#deddbd] bg-[#FAF8F5] text-stone-800 md:mt-16"

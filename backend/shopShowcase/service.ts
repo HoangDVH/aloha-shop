@@ -1,0 +1,468 @@
+import { createHash } from "node:crypto";
+import type { Db } from "mongodb";
+import { publicReadCache } from "../cache/readCache.js";
+import { redisInvalidateShopCache } from "../redis.js";
+import { syncBus } from "../syncBus.js";
+import { SHOP_ORDERS, newShopOrderCode, type ShopOrderDetail } from "../shopOrders/models.js";
+import { holdOrderStock, pushOrderToKv } from "../shopOrders/create/kvOrderPush.js";
+import { isStepFail } from "../shopOrders/create/stepResult.js";
+import type {
+  ShowcaseConfigUpdate,
+  ShowcaseItemInput,
+  ShowcaseQuickOrderInput,
+} from "./schema.js";
+
+export const SHOWCASE_COL = "shop_mobile_showcase";
+export const SHOWCASE_DOC_ID = "default";
+export const SHOWCASE_CACHE_KEY = "shop:showcase:public";
+const PRODUCTS_COL = "aloha_products";
+
+export type ShowcaseConfigDoc = {
+  id: string;
+  pageTitle: string;
+  promoBannerText: string;
+  promoEnabled: boolean;
+  hideOutOfStock: boolean;
+  items: ShowcaseItemInput[];
+  updatedAt: Date;
+  updatedBy?: string;
+};
+
+export type PublicShowcaseItem = {
+  productMa: string;
+  productName: string;
+  displayTitle: string;
+  subtitle: string;
+  badgeText: string;
+  ctaLabel: string;
+  price: number;
+  originalPrice: number;
+  stock: number;
+  imageUrl: string;
+  images: string[];
+  verticalMediaUrl: string;
+  unit: string;
+  sortOrder: number;
+};
+
+export type PublicShowcasePayload = {
+  pageTitle: string;
+  promoBannerText: string;
+  promoEnabled: boolean;
+  items: PublicShowcaseItem[];
+};
+
+const indexed = new WeakMap<Db, Promise<unknown>>();
+
+export async function ensureShowcaseIndexes(db: Db): Promise<void> {
+  let pending = indexed.get(db);
+  if (!pending) {
+    pending = db
+      .collection(SHOWCASE_COL)
+      .createIndex({ id: 1 }, { unique: true })
+      .catch((err) => {
+        indexed.delete(db);
+        throw err;
+      });
+    indexed.set(db, pending);
+  }
+  await pending;
+}
+
+function defaultConfig(): ShowcaseConfigDoc {
+  return {
+    id: SHOWCASE_DOC_ID,
+    pageTitle: "Ưu đãi nổi bật",
+    promoBannerText: "Ưu đãi giao nhanh toàn quốc — Đặt hàng chỉ 1 chạm",
+    promoEnabled: true,
+    hideOutOfStock: false,
+    items: [],
+    updatedAt: new Date(0),
+  };
+}
+
+function resolvePrice(doc: Record<string, unknown>): number {
+  const n = Number(doc.giaWeb ?? doc.giaBan ?? doc.giaChung ?? doc.basePrice ?? 0);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function resolveOriginalPrice(doc: Record<string, unknown>, salePrice: number): number {
+  const raw = Number(doc.giaGoc ?? doc.giaNiemYet ?? doc.compareAtPrice ?? 0);
+  return Number.isFinite(raw) && raw > salePrice ? raw : 0;
+}
+
+function resolveStock(doc: Record<string, unknown>): number {
+  const n = Number(doc.ton ?? doc.onHand ?? doc.kvTon ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function resolveImage(doc: Record<string, unknown>): string {
+  if (typeof doc.anh === "string" && doc.anh.trim()) return doc.anh.trim();
+  if (Array.isArray(doc.images) && doc.images[0]) return String(doc.images[0]).trim();
+  return "";
+}
+
+function resolveAllImages(doc: Record<string, unknown>, customMedia?: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (val: unknown) => {
+    const s = typeof val === "string" ? val.trim() : "";
+    if (s && !seen.has(s)) {
+      seen.add(s);
+      out.push(s);
+    }
+  };
+  push(customMedia);
+  push(doc.anh);
+  if (Array.isArray(doc.images)) {
+    for (const img of doc.images) push(img);
+  }
+  return out;
+}
+
+export async function getAdminShowcaseConfig(shopDb: Db): Promise<ShowcaseConfigDoc> {
+  await ensureShowcaseIndexes(shopDb);
+  const doc = await shopDb
+    .collection<ShowcaseConfigDoc>(SHOWCASE_COL)
+    .findOne({ id: SHOWCASE_DOC_ID }, { projection: { _id: 0 } });
+  return doc ? { ...defaultConfig(), ...doc } : defaultConfig();
+}
+
+export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePayload> {
+  const { body } = await publicReadCache.read<PublicShowcasePayload>(
+    "showcase",
+    "public",
+    async () => {
+    const cfg = await getAdminShowcaseConfig(shopDb);
+    const activeItems = [...cfg.items]
+      .filter((item) => item.enabled !== false)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+
+    if (!activeItems.length) {
+      return {
+        pageTitle: cfg.pageTitle,
+        promoBannerText: cfg.promoBannerText,
+        promoEnabled: cfg.promoEnabled,
+        items: [],
+      };
+    }
+
+    const codes = Array.from(new Set(activeItems.map((i) => i.productMa)));
+    const products = await shopDb
+      .collection(PRODUCTS_COL)
+      .find(
+        { ma: { $in: codes } },
+        {
+          projection: {
+            _id: 0,
+            ma: 1,
+            ten: 1,
+            giaWeb: 1,
+            giaBan: 1,
+            giaChung: 1,
+            basePrice: 1,
+            giaGoc: 1,
+            giaNiemYet: 1,
+            compareAtPrice: 1,
+            ton: 1,
+            onHand: 1,
+            kvTon: 1,
+            anh: 1,
+            images: 1,
+            donViTinh: 1,
+            moTaNgan: 1,
+            ngungKinhDoanh: 1,
+          },
+        }
+      )
+      .toArray();
+
+    const byMa = new Map<string, Record<string, unknown>>();
+    for (const p of products) {
+      byMa.set(String(p.ma || ""), p as Record<string, unknown>);
+    }
+
+    const hydrated: PublicShowcaseItem[] = [];
+    for (const item of activeItems) {
+      const prod = byMa.get(item.productMa);
+      if (!prod || prod.ngungKinhDoanh === true) continue;
+      const stock = resolveStock(prod);
+      if (cfg.hideOutOfStock && stock <= 0) continue;
+
+      const price = resolvePrice(prod);
+      const originalPrice = resolveOriginalPrice(prod, price);
+      const productName = String(prod.ten || item.productMa).trim();
+      const imageUrl = resolveImage(prod);
+      const images = resolveAllImages(prod, item.verticalMediaUrl);
+
+      hydrated.push({
+        productMa: item.productMa,
+        productName,
+        displayTitle: item.customTitle?.trim() || productName,
+        subtitle: item.customSubtitle?.trim() || String(prod.moTaNgan || "").trim(),
+        badgeText: item.badgeText?.trim() || "",
+        ctaLabel: item.ctaLabel?.trim() || "Đăng ký nhận ưu đãi",
+        price,
+        originalPrice,
+        stock,
+        imageUrl,
+        images,
+        verticalMediaUrl: item.verticalMediaUrl?.trim() || imageUrl,
+        unit: String(prod.donViTinh || "").trim(),
+        sortOrder: item.sortOrder,
+      });
+    }
+
+    return {
+      pageTitle: cfg.pageTitle,
+      promoBannerText: cfg.promoBannerText,
+      promoEnabled: cfg.promoEnabled,
+      items: hydrated,
+    };
+  }, 30);
+  return body;
+}
+
+export async function getPublicShowcaseProduct(
+  shopDb: Db,
+  productMa: string
+): Promise<(Omit<PublicShowcasePayload, "items"> & { item: PublicShowcaseItem }) | null> {
+  const payload = await getPublicShowcase(shopDb);
+  const needle = productMa.trim().toLowerCase();
+  const item = payload.items.find((i) => i.productMa.toLowerCase() === needle);
+  if (!item) return null;
+  return {
+    pageTitle: item.displayTitle || payload.pageTitle,
+    promoBannerText: payload.promoBannerText,
+    promoEnabled: payload.promoEnabled,
+    item,
+  };
+}
+
+export async function updateShowcaseConfig(
+  shopDb: Db,
+  payload: ShowcaseConfigUpdate,
+  updatedBy: string
+): Promise<{ ok: true; config: ShowcaseConfigDoc } | { ok: false; error: string }> {
+  await ensureShowcaseIndexes(shopDb);
+
+  const normalizedItems = payload.items.map((item, idx) => ({
+    ...item,
+    sortOrder: idx,
+  }));
+
+  if (normalizedItems.length > 0) {
+    const codes = Array.from(new Set(normalizedItems.map((i) => i.productMa)));
+    const found = await shopDb
+      .collection(PRODUCTS_COL)
+      .find({ ma: { $in: codes } }, { projection: { _id: 0, ma: 1 } })
+      .toArray();
+    const foundSet = new Set(found.map((d) => String(d.ma || "")));
+    const missing = codes.filter((c) => !foundSet.has(c));
+    if (missing.length > 0) {
+      return { ok: false, error: `Không tìm thấy sản phẩm: ${missing.join(", ")}` };
+    }
+  }
+
+  const now = new Date();
+  const nextDoc: ShowcaseConfigDoc = {
+    id: SHOWCASE_DOC_ID,
+    pageTitle: payload.pageTitle,
+    promoBannerText: payload.promoBannerText ?? "",
+    promoEnabled: payload.promoEnabled,
+    hideOutOfStock: payload.hideOutOfStock,
+    items: normalizedItems,
+    updatedAt: now,
+    updatedBy,
+  };
+
+  await shopDb.collection<ShowcaseConfigDoc>(SHOWCASE_COL).updateOne(
+    { id: SHOWCASE_DOC_ID },
+    { $set: nextDoc },
+    { upsert: true }
+  );
+
+  await publicReadCache.invalidate("showcase");
+  await redisInvalidateShopCache().catch(() => {});
+  syncBus.publish(["shop_mobile_showcase"], "admin-showcase-update");
+
+  return { ok: true, config: nextDoc };
+}
+
+export async function createShowcaseQuickOrder(
+  shopDb: Db,
+  input: ShowcaseQuickOrderInput,
+  mainDb?: Db
+): Promise<
+  | { ok: true; orderCode: string; orderId: string; total: number; replayed?: boolean }
+  | { ok: false; status: number; error: string }
+> {
+  const prod = await shopDb.collection(PRODUCTS_COL).findOne(
+    { ma: input.productMa },
+    {
+      projection: {
+        _id: 0,
+        ma: 1,
+        ten: 1,
+        giaWeb: 1,
+        giaBan: 1,
+        giaChung: 1,
+        basePrice: 1,
+        anh: 1,
+        images: 1,
+        categoryId: 1,
+        ngungKinhDoanh: 1,
+      },
+    }
+  );
+  if (!prod || prod.ngungKinhDoanh === true) {
+    return { ok: false, status: 404, error: "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh" };
+  }
+
+  const unitPrice = resolvePrice(prod as Record<string, unknown>);
+  if (unitPrice <= 0) {
+    return { ok: false, status: 400, error: "Sản phẩm chưa có giá bán hợp lệ" };
+  }
+
+  const idempotencyKey = `showcase:${input.requestId}`;
+  const bodyHash = createHash("sha256")
+    .update(JSON.stringify({ ...input, requestId: undefined }))
+    .digest("hex");
+
+  const ordersCol = shopDb.collection(SHOP_ORDERS);
+  const existing = await ordersCol.findOne({ idempotencyKey });
+  if (existing) {
+    if (existing.bodyHash && existing.bodyHash !== bodyHash) {
+      return { ok: false, status: 409, error: "Thông tin đơn hàng đã thay đổi, vui lòng gửi lại" };
+    }
+    return {
+      ok: true,
+      orderCode: String(existing.code || ""),
+      orderId: String(existing._id),
+      total: Number(existing.total || 0),
+      replayed: true,
+    };
+  }
+
+  const subtotal = unitPrice * input.quantity;
+  const now = new Date();
+  const code = newShopOrderCode();
+  const productName = String(prod.ten || input.productMa).trim();
+  const fullAddress = [
+    input.shippingAddress.trim(),
+    input.ward.trim(),
+    input.district.trim(),
+    input.province.trim(),
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const orderDetails: ShopOrderDetail[] = [
+    {
+      productCode: input.productMa,
+      categoryId: prod.categoryId ? String(prod.categoryId) : undefined,
+      productName,
+      quantity: input.quantity,
+      price: unitPrice,
+      variantLabel: input.variantLabel?.trim() || undefined,
+      imageUrl: resolveImage(prod as Record<string, unknown>) || undefined,
+      priceKind: "web",
+    },
+  ];
+
+  const orderDoc: Record<string, unknown> = {
+    code,
+    accountId: "guest_showcase",
+    source: "mobile_showcase",
+    isTest: false,
+    customerName: input.customerName.trim(),
+    customerPhone: input.customerPhone.trim(),
+    deliveryMethod: "giao_tan_noi",
+    province: input.province.trim(),
+    district: input.district.trim(),
+    ward: input.ward.trim(),
+    shippingAddress: fullAddress,
+    orderDetails,
+    subtotal,
+    discount: 0,
+    shippingFeeCharged: 0,
+    total: subtotal,
+    paymentMethod: "Cash",
+    usingCod: true,
+    paymentStatus: "cod",
+    status: "cho_xac_nhan",
+    customerNote: input.customerNote?.trim() || "",
+    idempotencyKey,
+    bodyHash,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  try {
+    const ins = await ordersCol.insertOne(orderDoc);
+    let finalCode = code;
+    if (mainDb) {
+      const kvCtx = {
+        shopDb,
+        mainDb,
+        mongoId: ins.insertedId,
+        doc: orderDoc,
+        code,
+        user: null,
+        orderDetails,
+        customerName: input.customerName.trim(),
+        customerPhone: input.customerPhone.trim(),
+        customerNote: input.customerNote?.trim() || "",
+        address: {
+          deliveryMethod: "giao_tan_noi",
+          shippingAddress: input.shippingAddress.trim() || fullAddress,
+          ward: input.ward.trim(),
+          district: input.district.trim(),
+          province: input.province.trim(),
+        },
+        hasPreOrder: false,
+        isNewWebPromo: false,
+        isTest: false,
+        reviewFirst: false,
+        isTransfer: false,
+        ctvNote: "Showcase",
+        kvPreOrderHint: "",
+        reviewKvDescription: "",
+        total: subtotal,
+        shippingFeeCharged: 0,
+        discount: 0,
+      };
+      await holdOrderStock(kvCtx);
+      const kvRes = await pushOrderToKv(kvCtx);
+      if (isStepFail(kvRes)) {
+        return {
+          ok: false,
+          status: kvRes.status,
+          error: String(kvRes.body?.error || "Không đẩy được đơn lên KiotViet"),
+        };
+      }
+      finalCode = kvRes.code;
+    }
+    return {
+      ok: true,
+      orderCode: finalCode,
+      orderId: String(ins.insertedId),
+      total: subtotal,
+    };
+  } catch (err: unknown) {
+    const mongoErr = err as { code?: number };
+    if (mongoErr?.code === 11000) {
+      const replay = await ordersCol.findOne({ idempotencyKey });
+      if (replay) {
+        return {
+          ok: true,
+          orderCode: String(replay.code || ""),
+          orderId: String(replay._id),
+          total: Number(replay.total || 0),
+          replayed: true,
+        };
+      }
+    }
+    throw err;
+  }
+}

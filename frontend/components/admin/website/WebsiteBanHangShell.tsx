@@ -5,6 +5,7 @@ import { ShopWebProductsAdmin } from "./products/ShopWebProductsAdmin";
 import { ShopArticlesAdmin } from "./articles/ShopArticlesAdmin";
 import { ShopGiftsAdmin } from "./gifts/ShopGiftsAdmin";
 import { QuoteRequestsAdmin } from "./inquiries/QuoteRequestsAdmin";
+import { ShowcaseAdminPanel } from "./showcase/ShowcaseAdminPanel";
 import { websiteSection } from "./navigation";
 
 export default function WebsiteBanHangShell() {
@@ -17,6 +18,7 @@ export default function WebsiteBanHangShell() {
     `}</style>
     <div className="min-h-0 flex-1">
       {sub === "giao-dien" && <ShopAppearanceEditor />}
+      {sub === "trang-1-san-pham" && <ShowcaseAdminPanel />}
       {sub === "qua-tang" && <ShopGiftsAdmin />}
       {sub === "bao-gia" && <QuoteRequestsAdmin />}
       {sub === "hang-hoa-web" && <ShopWebProductsAdmin />}
