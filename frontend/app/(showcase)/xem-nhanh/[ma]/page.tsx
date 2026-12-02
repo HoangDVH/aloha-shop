@@ -2,8 +2,19 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MobileShowcaseFeed } from "@/components/showcase/MobileShowcaseFeed";
 import type { PublicShowcaseItem, PublicShowcasePayload } from "@/components/showcase/types";
+import { SHOP_ORIGIN } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?.*)?$/i;
+
+function toAbsoluteImageUrl(url?: string): string {
+  const s = String(url || "").trim();
+  if (!s || VIDEO_EXT_RE.test(s)) return "";
+  if (s.startsWith("https://") || s.startsWith("http://")) return s;
+  if (s.startsWith("/")) return `${SHOP_ORIGIN}${s}`;
+  return "";
+}
 
 type SingleProductApiResponse = {
   ok?: boolean;
@@ -54,12 +65,39 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { ma } = await params;
   const data = await loadSingleShowcaseProduct(ma);
-  if (!data) {
+  if (!data || !data.items[0]) {
     return { title: "Sản phẩm không tồn tại | Aloha Shop" };
   }
+  const item = data.items[0];
+  const pageUrl = `${SHOP_ORIGIN}/xem-nhanh/${encodeURIComponent(item.productMa)}`;
+  const ogImage =
+    toAbsoluteImageUrl(item.imageUrl) ||
+    toAbsoluteImageUrl(item.images?.find((src) => !VIDEO_EXT_RE.test(src)));
+  const ogTitle = `${item.displayTitle} | ${item.price > 0 ? `${item.price.toLocaleString("vi-VN")}đ` : "Ưu đãi nổi bật"}`;
+  const description =
+    item.subtitle ||
+    data.promoBannerText ||
+    "Mua ngay để được ưu đãi COD toàn quốc tại Aloha Thế Giới Chậu Cây.";
+
   return {
-    title: `${data.items[0].displayTitle} | Aloha Shop`,
-    description: data.items[0].subtitle || data.promoBannerText || "Mua ngay để được ưu đãi.",
+    title: `${item.displayTitle} | Aloha Shop`,
+    description,
+    alternates: { canonical: pageUrl },
+    openGraph: {
+      type: "website",
+      siteName: "ALOHA THẾ GIỚI CHẬU CÂY",
+      locale: "vi_VN",
+      url: pageUrl,
+      title: ogTitle,
+      description,
+      ...(ogImage ? { images: [{ url: ogImage, alt: item.displayTitle }] } : {}),
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: ogTitle,
+      description,
+      ...(ogImage ? { images: [ogImage] } : {}),
+    },
   };
 }
 

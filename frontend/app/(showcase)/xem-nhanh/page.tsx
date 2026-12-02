@@ -1,8 +1,19 @@
 import type { Metadata } from "next";
 import { MobileShowcaseFeed } from "@/components/showcase/MobileShowcaseFeed";
 import type { PublicShowcasePayload } from "@/components/showcase/types";
+import { SHOP_ORIGIN } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?.*)?$/i;
+
+function toAbsoluteImageUrl(url?: string): string {
+  const s = String(url || "").trim();
+  if (!s || VIDEO_EXT_RE.test(s)) return "";
+  if (s.startsWith("https://") || s.startsWith("http://")) return s;
+  if (s.startsWith("/")) return `${SHOP_ORIGIN}${s}`;
+  return "";
+}
 
 async function loadInitialShowcase(): Promise<PublicShowcasePayload> {
   const apiBase = (
@@ -45,9 +56,35 @@ async function loadInitialShowcase(): Promise<PublicShowcasePayload> {
 
 export async function generateMetadata(): Promise<Metadata> {
   const data = await loadInitialShowcase();
+  const pageUrl = `${SHOP_ORIGIN}/xem-nhanh`;
+  const firstItem = data.items[0];
+  const ogImage =
+    toAbsoluteImageUrl(firstItem?.imageUrl) ||
+    toAbsoluteImageUrl(firstItem?.images?.find((src) => !VIDEO_EXT_RE.test(src)));
+  const title = `${data.pageTitle} | Aloha Shop`;
+  const description =
+    data.promoBannerText ||
+    "Xem nhanh sản phẩm và mua ngay để được ưu đãi COD toàn quốc tại Aloha Thế Giới Chậu Cây.";
+
   return {
-    title: `${data.pageTitle} | Aloha Shop`,
-    description: data.promoBannerText || "Xem nhanh sản phẩm và mua ngay để được ưu đãi.",
+    title,
+    description,
+    alternates: { canonical: pageUrl },
+    openGraph: {
+      type: "website",
+      siteName: "ALOHA THẾ GIỚI CHẬU CÂY",
+      locale: "vi_VN",
+      url: pageUrl,
+      title,
+      description,
+      ...(ogImage ? { images: [{ url: ogImage, alt: data.pageTitle }] } : {}),
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      ...(ogImage ? { images: [ogImage] } : {}),
+    },
   };
 }
 

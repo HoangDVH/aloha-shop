@@ -1457,14 +1457,14 @@ export function ShowcaseAdminPanel() {
 
                       <div className="sm:col-span-2">
                         <label className="mb-1 block text-xs font-medium text-gray-700">
-                          URL ảnh dọc riêng (tùy chọn)
+                          URL ảnh dọc hoặc video .mp4 riêng (tùy chọn)
                         </label>
                         <Input
                           value={editingItem.verticalMediaUrl}
                           onChange={(e) =>
                             updateItem(editingIndex, { verticalMediaUrl: e.target.value })
                           }
-                          placeholder="https://... hoặc /uploads/..."
+                          placeholder="https://... (.jpg, .png, .mp4)"
                         />
                       </div>
                     </div>

@@ -135,6 +135,12 @@ function renderBetweenBlock(
   );
 }
 
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v)(\?.*)?$/i;
+
+function isVideoUrl(url?: string): boolean {
+  return VIDEO_EXT_RE.test(String(url || "").trim());
+}
+
 export function ShowcaseSlide({ item, index, onOpenRegister }: ShowcaseSlideProps) {
   const [previewPkg, setPreviewPkg] = useState<ShowcasePackageOption | null>(null);
   const [previewImgIdx, setPreviewImgIdx] = useState(0);
@@ -192,18 +198,34 @@ export function ShowcaseSlide({ item, index, onOpenRegister }: ShowcaseSlideProp
         </div>
       </div>
 
-      {/* Full-width separated images with high-contrast conversion blocks */}
+      {/* Full-width separated images/videos with high-contrast conversion blocks */}
       {gallery.length > 0 ? (
         <div>
           {gallery.map((src, imgIdx) => (
             <div key={`${item.productMa}-img-${imgIdx}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={src}
-                alt={`${item.displayTitle} - ảnh ${imgIdx + 1}`}
-                className="block h-auto w-full object-contain"
-                loading={index === 0 && imgIdx === 0 ? "eager" : "lazy"}
-              />
+              {isVideoUrl(src) ? (
+                <video
+                  src={src}
+                  poster={
+                    item.imageUrl && !isVideoUrl(item.imageUrl) ? item.imageUrl : undefined
+                  }
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  controls
+                  preload="metadata"
+                  className="block max-h-[80dvh] w-full bg-black object-contain"
+                />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={src}
+                  alt={`${item.displayTitle} - ảnh ${imgIdx + 1}`}
+                  className="block h-auto w-full object-contain"
+                  loading={index === 0 && imgIdx === 0 ? "eager" : "lazy"}
+                />
+              )}
               {renderBetweenBlock(imgIdx, item, onOpenRegister)}
             </div>
           ))}
