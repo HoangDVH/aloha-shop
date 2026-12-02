@@ -191,6 +191,7 @@ export async function resolveShopKvShipProductCode(
 
 export type KvShippingSurcharge = {
   surchargeId: number;
+  surchargeCode?: string;
   surchargeName?: string;
   amount: number;
 };
@@ -288,12 +289,12 @@ export async function pushShopOrderToKiotViet(
   const surchargeAmt = Math.max(0, Math.round(Number(input.shippingSurcharge?.amount) || 0));
   const surchargeId = Math.round(Number(input.shippingSurcharge?.surchargeId) || 0);
   if (surchargeId > 0 && surchargeAmt > 0) {
-    payload.invoiceOrderSurcharges = [
+    payload.surcharges = [
       {
-        surchargeId,
-        surchargeName: input.shippingSurcharge?.surchargeName || "THU PHÍ SHIP",
-        surValue: surchargeAmt,
-        price: surchargeAmt,
+        id: surchargeId,
+        code: input.shippingSurcharge?.surchargeCode || "THK000001",
+        name: input.shippingSurcharge?.surchargeName || "THU PHÍ SHIP",
+        value: surchargeAmt,
       },
     ];
   }
@@ -315,12 +316,12 @@ export async function pushShopOrderToKiotViet(
   try {
     json = await postOrder(payload);
   } catch (err: any) {
-    if (!payload.invoiceOrderSurcharges) throw err;
+    if (!payload.surcharges) throw err;
     console.warn(
-      "[kv-order-push] retry without invoiceOrderSurcharges:",
+      "[kv-order-push] retry without surcharges:",
       err?.message || err
     );
-    const { invoiceOrderSurcharges: _dropped, ...fallbackPayload } = payload;
+    const { surcharges: _dropped, ...fallbackPayload } = payload;
     json = await postOrder(fallbackPayload);
   }
 

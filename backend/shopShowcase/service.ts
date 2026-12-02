@@ -1183,6 +1183,7 @@ export async function createShowcaseQuickOrder(
           shippingFeeCharged > 0 && Number(process.env.SHOP_KV_SURCHARGE_ID || 1847) > 0
             ? {
                 surchargeId: Number(process.env.SHOP_KV_SURCHARGE_ID || 1847),
+                surchargeCode: String(process.env.SHOP_KV_SURCHARGE_CODE || "THK000001").trim(),
                 surchargeName: "THU PHÍ SHIP",
                 amount: shippingFeeCharged,
               }
