@@ -1,10 +1,28 @@
+export type ShowcaseShippingMode = "auto" | "free" | "subsidy" | "fixed";
+
+export function formatShowcaseShipLabel(
+  mode?: ShowcaseShippingMode,
+  fee?: number,
+  autoLabel = "Ship theo địa chỉ"
+): string {
+  const n = Math.max(0, Number(fee || 0));
+  if (mode === "free") return "Freeship";
+  if (mode === "subsidy") {
+    return n === 0 ? autoLabel : `Hỗ trợ ship ${n.toLocaleString("vi-VN")}đ`;
+  }
+  if (mode === "fixed") {
+    return n === 0 ? "Freeship" : `Đồng giá ship ${n.toLocaleString("vi-VN")}đ`;
+  }
+  return autoLabel;
+}
+
 export type ShowcasePackageOption = {
   id: string;
   label: string;
   productMa?: string;
   quantity: number;
   packagePrice: number;
-  shippingMode: "free" | "fixed" | "auto";
+  shippingMode: ShowcaseShippingMode;
   shippingFee?: number;
   badgeText?: string;
   giftNote?: string;
@@ -32,7 +50,7 @@ export type PublicShowcaseItem = {
   sortOrder: number;
   allowRetail?: boolean;
   retailLabel?: string;
-  retailShippingMode?: "auto" | "free" | "fixed";
+  retailShippingMode?: ShowcaseShippingMode;
   retailShippingFee?: number;
   packages?: ShowcasePackageOption[];
 };

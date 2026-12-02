@@ -184,6 +184,7 @@ export type EnsureCodKvOrderInput = {
   description: string;
   totalPayment: number;
   shippingFee?: number;
+  shippingSurcharge?: import("../shopOrders/kvPush.js").KvShippingSurcharge;
   discount?: number;
 };
 
@@ -212,6 +213,7 @@ export async function ensureReviewKvOrder(
     description: opts.description.slice(0, 500),
     totalPayment: opts.totalPayment ?? 0,
     shippingFee: opts.shippingFee,
+    shippingSurcharge: opts.shippingSurcharge,
     discount: opts.discount,
   });
   return {
@@ -238,6 +240,7 @@ export async function ensureCodKvOrder(
     // Chưa thu — giống HĐ awaiting: tiền thu khi giao / tạo HĐ
     totalPayment: opts.totalPayment ?? 0,
     shippingFee: opts.shippingFee,
+    shippingSurcharge: opts.shippingSurcharge,
     discount: opts.discount,
   });
   return {

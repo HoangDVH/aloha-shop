@@ -49,6 +49,7 @@ export type KvPushContext = {
   paymentCode?: string;
   total: number;
   shippingFeeCharged: number;
+  shippingSurcharge?: import("../kvPush.js").KvShippingSurcharge;
   discount: number;
   expiresAt?: Date;
 };
@@ -136,6 +137,7 @@ async function pushCodOrReviewOrder(ctx: KvPushContext, code: string): Promise<K
           ),
       totalPayment: 0,
       shippingFee: ctx.shippingFeeCharged,
+      shippingSurcharge: ctx.shippingSurcharge,
       discount: ctx.discount,
     });
     const kvOrderCode = String(ord.kvOrderCode || "").trim() || null;

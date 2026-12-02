@@ -189,6 +189,12 @@ export async function resolveShopKvShipProductCode(
   return null;
 }
 
+export type KvShippingSurcharge = {
+  surchargeId: number;
+  surchargeName?: string;
+  amount: number;
+};
+
 export type PushShopOrderKvInput = {
   deliveryAddress?: import("./kvDeliveryAddress.js").KvDeliveryAddress;
   customerId?: number | null;
@@ -202,6 +208,8 @@ export type PushShopOrderKvInput = {
   totalPayment: number;
   /** Phí ship (đồng) — cộng vào HĐ KV. */
   shippingFee?: number;
+  /** Khoản Thu khác (phí ship thu khách) gắn vào Đặt hàng KV khi caller truyền riêng. */
+  shippingSurcharge?: KvShippingSurcharge;
   /** Giảm giá phiếu đặt (order-level discount) */
   discount?: number;
   /**
@@ -277,17 +285,44 @@ export async function pushShopOrderToKiotViet(
     },
   };
 
+  const surchargeAmt = Math.max(0, Math.round(Number(input.shippingSurcharge?.amount) || 0));
+  const surchargeId = Math.round(Number(input.shippingSurcharge?.surchargeId) || 0);
+  if (surchargeId > 0 && surchargeAmt > 0) {
+    payload.invoiceOrderSurcharges = [
+      {
+        surchargeId,
+        surchargeName: input.shippingSurcharge?.surchargeName || "THU PHÍ SHIP",
+        surValue: surchargeAmt,
+        price: surchargeAmt,
+      },
+    ];
+  }
+
   const api = kvApiBase();
-  const json = await fetchJson(`${api}/orders`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Retailer: creds.retailer,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
-    timeout: 120_000,
-  });
+  const postOrder = (bodyPayload: Record<string, unknown>) =>
+    fetchJson(`${api}/orders`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Retailer: creds.retailer,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(bodyPayload),
+      timeout: 120_000,
+    });
+
+  let json: any;
+  try {
+    json = await postOrder(payload);
+  } catch (err: any) {
+    if (!payload.invoiceOrderSurcharges) throw err;
+    console.warn(
+      "[kv-order-push] retry without invoiceOrderSurcharges:",
+      err?.message || err
+    );
+    const { invoiceOrderSurcharges: _dropped, ...fallbackPayload } = payload;
+    json = await postOrder(fallbackPayload);
+  }
 
   const data = json?.data ?? json;
   const kvOrderId = data?.id ?? data?.orderId ?? json?.id;

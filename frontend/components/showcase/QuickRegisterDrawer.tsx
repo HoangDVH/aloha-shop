@@ -27,7 +27,12 @@ import {
   type GhnWard,
 } from "@/lib/ghnLocations";
 import { VN_PROVINCES } from "@/lib/vnLocations";
-import type { PublicShowcaseItem, ShowcasePackageOption } from "./types";
+import {
+  formatShowcaseShipLabel,
+  type PublicShowcaseItem,
+  type ShowcasePackageOption,
+  type ShowcaseShippingMode,
+} from "./types";
 
 type QuickRegisterDrawerProps = {
   item: PublicShowcaseItem | null;
@@ -280,18 +285,14 @@ export function QuickRegisterDrawer({
   const retailShippingMode = item.retailShippingMode || "auto";
   const retailShippingFee = Math.max(0, Number(item.retailShippingFee || 0));
   const retailDisplayLabel = item.retailLabel?.trim() || `Mua lẻ • ${item.displayTitle}`;
-  const retailShipText =
-    retailShippingMode === "free"
-      ? "Freeship"
-      : retailShippingMode === "fixed"
-        ? retailShippingFee === 0
-          ? "Freeship"
-          : `Hỗ trợ ship ${retailShippingFee.toLocaleString("vi-VN")}đ`
-        : !enableShippingFee || freeShipOverride
-          ? "Freeship"
-          : "Ship theo địa chỉ";
+  const retailAutoLabel = !enableShippingFee || freeShipOverride ? "Freeship" : "Ship theo địa chỉ";
+  const retailShipText = formatShowcaseShipLabel(
+    retailShippingMode,
+    retailShippingFee,
+    retailAutoLabel
+  );
 
-  const activeShippingMode: "free" | "fixed" | "auto" = selectedPkg
+  const activeShippingMode: ShowcaseShippingMode = selectedPkg
     ? selectedPkg.shippingMode
     : retailShippingMode;
   const activeShippingFee = selectedPkg
@@ -326,13 +327,7 @@ export function QuickRegisterDrawer({
       ? Math.round(selectedPkg.packagePrice / selectedPkg.quantity)
       : 0;
   const step1ShipSummary = selectedPkg
-    ? selectedPkg.shippingMode === "free"
-      ? "Freeship"
-      : selectedPkg.shippingMode === "fixed"
-        ? Number(selectedPkg.shippingFee || 0) === 0
-          ? "Freeship"
-          : `Hỗ trợ ship ${Number(selectedPkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
-        : "Ship theo địa chỉ"
+    ? formatShowcaseShipLabel(selectedPkg.shippingMode, selectedPkg.shippingFee)
     : retailShipText;
 
   const handleApplyPromoCode = () => {
@@ -395,7 +390,16 @@ export function QuickRegisterDrawer({
     if (activeShippingMode === "fixed") {
       return activeShippingFee === 0
         ? "Freeship"
-        : `Hỗ trợ ship ${activeShippingFee.toLocaleString("vi-VN")}đ`;
+        : `Đồng giá ship ${activeShippingFee.toLocaleString("vi-VN")}đ`;
+    }
+    if (activeShippingMode === "subsidy" && activeShippingFee > 0) {
+      if (!quote || quote.shippingEstimateStatus === "missing_address") {
+        return `Hỗ trợ ship ${activeShippingFee.toLocaleString("vi-VN")}đ`;
+      }
+      if (quote.shippingEstimateStatus === "estimated") {
+        if (quote.freeShipApplied || quote.shippingFeeCharged === 0) return "Freeship";
+        return `Ship ${quote.shippingFeeCharged.toLocaleString("vi-VN")}đ (hỗ trợ ${activeShippingFee.toLocaleString("vi-VN")}đ)`;
+      }
     }
     if (!enableShippingFee || freeShipOverride) return "Freeship";
     if (!quote || quote.shippingEstimateStatus === "missing_address") return "Chưa tính ship";
@@ -415,6 +419,17 @@ export function QuickRegisterDrawer({
       ) : (
         <span className="font-semibold text-gray-900">
           {activeShippingFee.toLocaleString("vi-VN")}đ
+        </span>
+      );
+    }
+    if (
+      activeShippingMode === "subsidy" &&
+      activeShippingFee > 0 &&
+      (!quote || quote.shippingEstimateStatus === "missing_address")
+    ) {
+      return (
+        <span className="text-gray-500">
+          Chọn Tỉnh &amp; Phường/Xã (hỗ trợ {activeShippingFee.toLocaleString("vi-VN")}đ)
         </span>
       );
     }
@@ -659,6 +674,7 @@ export function QuickRegisterDrawer({
                   const isSingleActive = !selectedPkg;
                   const isRetailFree =
                     retailShippingMode === "free" ||
+                    retailShippingMode === "subsidy" ||
                     (retailShippingMode === "fixed" && retailShippingFee === 0) ||
                     (retailShippingMode === "auto" && (!enableShippingFee || freeShipOverride));
                   const isRetailFixed = retailShippingMode === "fixed" && retailShippingFee > 0;
@@ -767,14 +783,7 @@ export function QuickRegisterDrawer({
                 {packages.map((pkg) => {
                   const active = selectedPkg?.id === pkg.id;
                   const pkgThumb = pkg.imageUrl || thumbUrl;
-                  const shipTag =
-                    pkg.shippingMode === "free"
-                      ? "Freeship"
-                      : pkg.shippingMode === "fixed"
-                        ? Number(pkg.shippingFee || 0) === 0
-                          ? "Freeship"
-                          : `Hỗ trợ ship ${Number(pkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
-                        : "Ship theo địa chỉ";
+                  const shipTag = formatShowcaseShipLabel(pkg.shippingMode, pkg.shippingFee);
                   const retailCompare = (pkg.catalogPrice || item.price) * pkg.quantity;
                   const savings = retailCompare > pkg.packagePrice ? retailCompare - pkg.packagePrice : 0;
                   const discountPercent =
@@ -831,6 +840,7 @@ export function QuickRegisterDrawer({
                             <span
                               className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                                 pkg.shippingMode === "free" ||
+                                pkg.shippingMode === "subsidy" ||
                                 (pkg.shippingMode === "fixed" && Number(pkg.shippingFee || 0) === 0)
                                   ? "bg-emerald-100 text-emerald-800"
                                   : "bg-amber-100 text-amber-800"

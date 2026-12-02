@@ -74,7 +74,7 @@ export type ShowcaseQuoteResult = {
     productMa: string;
     quantity: number;
     packagePrice: number;
-    shippingMode: "free" | "fixed" | "auto";
+    shippingMode: "free" | "subsidy" | "fixed" | "auto";
     shippingFee: number;
     giftNote: string;
   } | null;

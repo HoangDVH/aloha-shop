@@ -61,6 +61,8 @@ export type PublicShowcasePackageOption = ShowcasePackageOption & {
   productName?: string;
 };
 
+export type ShowcaseShippingMode = "auto" | "free" | "subsidy" | "fixed";
+
 export type PublicShowcaseItem = {
   productMa: string;
   productName: string;
@@ -78,7 +80,7 @@ export type PublicShowcaseItem = {
   sortOrder: number;
   allowRetail: boolean;
   retailLabel: string;
-  retailShippingMode: "auto" | "free" | "fixed";
+  retailShippingMode: ShowcaseShippingMode;
   retailShippingFee: number;
   packages: PublicShowcasePackageOption[];
 };
@@ -170,8 +172,8 @@ function resolveAllImages(doc: Record<string, unknown>, customMedia?: string): s
   return out;
 }
 
-function normalizeRetailShippingMode(raw?: string): "auto" | "free" | "fixed" {
-  return raw === "free" || raw === "fixed" ? raw : "auto";
+function normalizeRetailShippingMode(raw?: string): ShowcaseShippingMode {
+  return raw === "free" || raw === "subsidy" || raw === "fixed" ? raw : "auto";
 }
 
 export async function getAdminShowcaseConfig(shopDb: Db): Promise<ShowcaseConfigDoc> {
@@ -610,13 +612,17 @@ function buildShowcaseQuoteOptions(
   selectedPkg: ShowcasePackageOption | null
 ) {
   if (selectedPkg) {
+    const pkgMode = selectedPkg.shippingMode;
+    const pkgFee = Math.max(0, Number(selectedPkg.shippingFee) || 0);
     return {
       options: {
         enablePromotions: false,
-        enableShippingFee: selectedPkg.shippingMode === "auto" && cfg.enableShippingFee !== false,
-        freeShipOverride: selectedPkg.shippingMode === "free",
+        enableShippingFee:
+          (pkgMode === "auto" || pkgMode === "subsidy") && cfg.enableShippingFee !== false,
+        freeShipOverride: pkgMode === "free" || (pkgMode === "fixed" && pkgFee === 0),
       },
-      retailFixedShip: null as number | null,
+      fixedShip: pkgMode === "fixed" ? pkgFee : (null as number | null),
+      subsidyCap: pkgMode === "subsidy" ? pkgFee : 0,
     };
   }
   const retailMode = normalizeRetailShippingMode(showcaseItem?.retailShippingMode);
@@ -624,16 +630,80 @@ function buildShowcaseQuoteOptions(
   return {
     options: {
       enablePromotions: cfg.enablePromotions !== false,
-      enableShippingFee: retailMode === "auto" ? cfg.enableShippingFee !== false : false,
+      enableShippingFee:
+        retailMode === "auto" || retailMode === "subsidy"
+          ? cfg.enableShippingFee !== false
+          : false,
       freeShipOverride:
         retailMode === "free"
           ? true
           : retailMode === "fixed"
             ? retailFee === 0
-            : Boolean(cfg.freeShipOverride),
+            : retailMode === "subsidy"
+              ? false
+              : Boolean(cfg.freeShipOverride),
     },
-    retailFixedShip: retailMode === "fixed" ? retailFee : null,
+    fixedShip: retailMode === "fixed" ? retailFee : null,
+    subsidyCap: retailMode === "subsidy" ? retailFee : 0,
   };
+}
+
+function applySubsidyToShipping(quote: ShowcaseQuoteResult, subsidyCap: number) {
+  if (
+    subsidyCap <= 0 ||
+    quote.shippingEstimateStatus !== "estimated" ||
+    typeof quote.shippingFee !== "number"
+  ) {
+    return {
+      shippingFee: quote.shippingFee,
+      shippingDiscount: quote.shippingDiscount,
+      shippingFeeCharged: quote.shippingFeeCharged,
+      freeShipApplied: quote.freeShipApplied,
+    };
+  }
+  const rawFee = Math.max(0, quote.shippingFee);
+  const effectiveDiscount = Math.min(rawFee, Math.max(quote.shippingDiscount || 0, subsidyCap));
+  const charged = Math.max(0, rawFee - effectiveDiscount);
+  return {
+    shippingFee: rawFee,
+    shippingDiscount: effectiveDiscount,
+    shippingFeeCharged: charged,
+    freeShipApplied: charged === 0,
+  };
+}
+
+function buildShowcaseShipNote(params: {
+  fixedShip: number | null;
+  subsidyCap: number;
+  shippingFee: number | null;
+  shippingFeeCharged: number;
+  freeShipApplied: boolean;
+  shippingEstimateStatus: string;
+}): string {
+  const { fixedShip, subsidyCap, shippingFee, shippingFeeCharged, freeShipApplied, shippingEstimateStatus } =
+    params;
+  if (fixedShip !== null) {
+    return shippingFeeCharged === 0
+      ? "[Freeship]"
+      : `[Đồng giá ship: ${shippingFeeCharged.toLocaleString("vi-VN")}đ]`;
+  }
+  if (subsidyCap > 0) {
+    if (shippingEstimateStatus !== "estimated" || shippingFee == null) {
+      return `[Ship theo địa chỉ (Hỗ trợ tối đa ${subsidyCap.toLocaleString("vi-VN")}đ) - Shop xác nhận]`;
+    }
+    if (shippingFeeCharged === 0) {
+      return `[Freeship (Hỗ trợ tối đa ${subsidyCap.toLocaleString("vi-VN")}đ)]`;
+    }
+    const subsidized = Math.min(shippingFee, subsidyCap);
+    return `[Ship thu khách: ${shippingFeeCharged.toLocaleString("vi-VN")}đ (Cước ${shippingFee.toLocaleString("vi-VN")}đ - Hỗ trợ ${subsidized.toLocaleString("vi-VN")}đ)]`;
+  }
+  if (freeShipApplied || (shippingEstimateStatus === "estimated" && shippingFeeCharged === 0)) {
+    return "[Freeship]";
+  }
+  if (shippingEstimateStatus !== "estimated") {
+    return "[Ship theo địa chỉ - Shop xác nhận]";
+  }
+  return `[Ship thu khách: ${shippingFeeCharged.toLocaleString("vi-VN")}đ]`;
 }
 
 export async function quoteShowcaseOrder(
@@ -680,7 +750,7 @@ export async function quoteShowcaseOrder(
   }
 
   const effectiveQuantity = selectedPkg ? selectedPkg.quantity : input.quantity;
-  const { options, retailFixedShip } = buildShowcaseQuoteOptions(
+  const { options, fixedShip, subsidyCap } = buildShowcaseQuoteOptions(
     cfg,
     resolvedPkg.showcaseItem,
     selectedPkg
@@ -709,16 +779,24 @@ export async function quoteShowcaseOrder(
 
   if (selectedPkg) {
     const pkgPrice = Math.max(0, Number(selectedPkg.packagePrice) || 0);
-    const fixedShip =
-      selectedPkg.shippingMode === "fixed"
-        ? Math.max(0, Number(selectedPkg.shippingFee) || 0)
-        : null;
+    const subShip = subsidyCap > 0 ? applySubsidyToShipping(quote, subsidyCap) : null;
     const shippingFeeCharged =
-      fixedShip !== null ? fixedShip : quote.shippingFeeCharged;
-    const shippingFee = fixedShip !== null ? fixedShip : quote.shippingFee;
+      fixedShip !== null
+        ? fixedShip
+        : subShip
+          ? subShip.shippingFeeCharged
+          : quote.shippingFeeCharged;
+    const shippingFee =
+      fixedShip !== null ? fixedShip : subShip ? subShip.shippingFee : quote.shippingFee;
+    const shippingDiscount =
+      fixedShip !== null ? 0 : subShip ? subShip.shippingDiscount : quote.shippingDiscount;
     const freeShipApplied =
       selectedPkg.shippingMode === "free" ||
-      (fixedShip !== null ? fixedShip === 0 : quote.freeShipApplied);
+      (fixedShip !== null
+        ? fixedShip === 0
+        : subShip
+          ? subShip.freeShipApplied
+          : quote.freeShipApplied);
 
     return {
       ok: true,
@@ -729,7 +807,7 @@ export async function quoteShowcaseOrder(
         flashSavings: 0,
         goodsDiscount: 0,
         shippingFee,
-        shippingDiscount: 0,
+        shippingDiscount,
         shippingFeeCharged,
         freeShipApplied,
         shippingEstimateStatus:
@@ -746,25 +824,38 @@ export async function quoteShowcaseOrder(
           quantity: selectedPkg.quantity,
           packagePrice: pkgPrice,
           shippingMode: selectedPkg.shippingMode,
-          shippingFee: fixedShip ?? shippingFeeCharged,
+          shippingFee:
+            fixedShip ?? (subsidyCap > 0 ? subsidyCap : shippingFeeCharged),
           giftNote: selectedPkg.giftNote || "",
         },
       },
     };
   }
 
-  if (retailFixedShip !== null) {
+  if (fixedShip !== null) {
     return {
       ok: true,
       quote: {
         ...quote,
-        shippingFee: retailFixedShip,
+        shippingFee: fixedShip,
         shippingDiscount: 0,
-        shippingFeeCharged: retailFixedShip,
-        freeShipApplied: retailFixedShip === 0,
+        shippingFeeCharged: fixedShip,
+        freeShipApplied: fixedShip === 0,
         shippingEstimateStatus: "estimated",
         shippingPromotion: null,
-        total: Math.max(0, quote.subtotal - quote.goodsDiscount) + retailFixedShip,
+        total: Math.max(0, quote.subtotal - quote.goodsDiscount) + fixedShip,
+      },
+    };
+  }
+
+  if (subsidyCap > 0) {
+    const subShip = applySubsidyToShipping(quote, subsidyCap);
+    return {
+      ok: true,
+      quote: {
+        ...quote,
+        ...subShip,
+        total: Math.max(0, quote.subtotal - quote.goodsDiscount) + subShip.shippingFeeCharged,
       },
     };
   }
@@ -851,7 +942,7 @@ export async function createShowcaseQuickOrder(
   const productName = String(prod.ten || actualProductMa).trim();
   const effectiveQuantity = selectedPkg ? selectedPkg.quantity : input.quantity;
   const effectivePromoCode = selectedPkg ? "" : String(input.promotionCode || "").trim().toUpperCase();
-  const { options, retailFixedShip } = buildShowcaseQuoteOptions(
+  const { options, fixedShip, subsidyCap } = buildShowcaseQuoteOptions(
     cfg,
     resolvedPkg.showcaseItem,
     selectedPkg
@@ -886,6 +977,7 @@ export async function createShowcaseQuickOrder(
   let subtotal = quote.subtotal;
   let goodsDiscount = quote.goodsDiscount;
   let shippingFee = quote.shippingFee;
+  let shippingDiscount = selectedPkg ? 0 : quote.shippingDiscount;
   let shippingFeeCharged = quote.shippingFeeCharged;
   let freeShipApplied = quote.freeShipApplied;
   let shippingEstimateStatus = quote.shippingEstimateStatus;
@@ -903,22 +995,33 @@ export async function createShowcaseQuickOrder(
       subtotal = pkgPrice;
       goodsDiscount = 0;
     }
-    const fixedShip =
-      selectedPkg.shippingMode === "fixed"
-        ? Math.max(0, Number(selectedPkg.shippingFee) || 0)
-        : null;
     if (fixedShip !== null) {
       shippingFee = fixedShip;
+      shippingDiscount = 0;
       shippingFeeCharged = fixedShip;
       freeShipApplied = fixedShip === 0;
       shippingEstimateStatus = "estimated";
+    } else if (subsidyCap > 0) {
+      const subShip = applySubsidyToShipping(quote, subsidyCap);
+      shippingFee = subShip.shippingFee;
+      shippingDiscount = subShip.shippingDiscount;
+      shippingFeeCharged = subShip.shippingFeeCharged;
+      freeShipApplied = subShip.freeShipApplied;
     }
     total = pkgPrice + shippingFeeCharged;
-  } else if (retailFixedShip !== null) {
-    shippingFee = retailFixedShip;
-    shippingFeeCharged = retailFixedShip;
-    freeShipApplied = retailFixedShip === 0;
+  } else if (fixedShip !== null) {
+    shippingFee = fixedShip;
+    shippingDiscount = 0;
+    shippingFeeCharged = fixedShip;
+    freeShipApplied = fixedShip === 0;
     shippingEstimateStatus = "estimated";
+    total = Math.max(0, subtotal - goodsDiscount) + shippingFeeCharged;
+  } else if (subsidyCap > 0) {
+    const subShip = applySubsidyToShipping(quote, subsidyCap);
+    shippingFee = subShip.shippingFee;
+    shippingDiscount = subShip.shippingDiscount;
+    shippingFeeCharged = subShip.shippingFeeCharged;
+    freeShipApplied = subShip.freeShipApplied;
     total = Math.max(0, subtotal - goodsDiscount) + shippingFeeCharged;
   }
 
@@ -978,8 +1081,16 @@ export async function createShowcaseQuickOrder(
   const pkgNotePart = selectedPkg
     ? `[Gói: ${selectedPkg.label}${selectedPkg.giftNote ? ` | Quà: ${selectedPkg.giftNote}` : ""}]`
     : "";
+  const shipNotePart = buildShowcaseShipNote({
+    fixedShip,
+    subsidyCap,
+    shippingFee,
+    shippingFeeCharged,
+    freeShipApplied,
+    shippingEstimateStatus,
+  });
   const rawUserNote = input.customerNote?.trim() || "";
-  const combinedNote = [pkgNotePart, rawUserNote].filter(Boolean).join(" ").trim();
+  const combinedNote = [pkgNotePart, shipNotePart, rawUserNote].filter(Boolean).join(" ").trim();
 
   const orderDetails: ShopOrderDetail[] = [
     {
@@ -1011,7 +1122,7 @@ export async function createShowcaseQuickOrder(
     discount: goodsDiscount,
     goodsDiscount,
     shippingFee,
-    shippingDiscount: selectedPkg ? 0 : quote.shippingDiscount,
+    shippingDiscount,
     shippingFeeCharged,
     freeShipApplied,
     shippingEstimateStatus,
@@ -1068,6 +1179,14 @@ export async function createShowcaseQuickOrder(
         reviewKvDescription: "",
         total,
         shippingFeeCharged,
+        shippingSurcharge:
+          shippingFeeCharged > 0 && Number(process.env.SHOP_KV_SURCHARGE_ID || 1847) > 0
+            ? {
+                surchargeId: Number(process.env.SHOP_KV_SURCHARGE_ID || 1847),
+                surchargeName: "THU PHÍ SHIP",
+                amount: shippingFeeCharged,
+              }
+            : undefined,
         discount: goodsDiscount,
       };
       await holdOrderStock(kvCtx);

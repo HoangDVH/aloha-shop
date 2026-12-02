@@ -15,7 +15,7 @@ import {
   Truck,
   X,
 } from "lucide-react";
-import type { PublicShowcaseItem, ShowcasePackageOption } from "./types";
+import { formatShowcaseShipLabel, type PublicShowcaseItem, type ShowcasePackageOption } from "./types";
 
 type ShowcaseSlideProps = {
   item: PublicShowcaseItem;
@@ -250,14 +250,7 @@ export function ShowcaseSlide({ item, index, onOpenRegister }: ShowcaseSlideProp
               const pkgMa = (pkg.productMa || "").trim() || item.productMa;
               const isOtherSku = pkgMa.toLowerCase() !== item.productMa.trim().toLowerCase();
               const pkgImg = pkg.imageUrl || item.imageUrl || item.verticalMediaUrl;
-              const shipLabel =
-                pkg.shippingMode === "free"
-                  ? "Freeship"
-                  : pkg.shippingMode === "fixed"
-                    ? Number(pkg.shippingFee || 0) === 0
-                      ? "Freeship"
-                      : `Hỗ trợ ship ${Number(pkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
-                    : "Ship theo địa chỉ";
+              const shipLabel = formatShowcaseShipLabel(pkg.shippingMode, pkg.shippingFee);
               const retailCompare = (pkg.catalogPrice || item.price) * pkg.quantity;
               const savings = retailCompare > pkg.packagePrice ? retailCompare - pkg.packagePrice : 0;
               const discountPercent =
@@ -353,14 +346,10 @@ export function ShowcaseSlide({ item, index, onOpenRegister }: ShowcaseSlideProp
           previewSavings > 0 && previewCompare > 0
             ? Math.round((previewSavings / previewCompare) * 100)
             : 0;
-        const previewShip =
-          previewPkg.shippingMode === "free"
-            ? "Freeship"
-            : previewPkg.shippingMode === "fixed"
-              ? Number(previewPkg.shippingFee || 0) === 0
-                ? "Freeship"
-                : `Hỗ trợ ship ${Number(previewPkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
-              : "Ship theo địa chỉ";
+        const previewShip = formatShowcaseShipLabel(
+          previewPkg.shippingMode,
+          previewPkg.shippingFee
+        );
 
         return (
           <div

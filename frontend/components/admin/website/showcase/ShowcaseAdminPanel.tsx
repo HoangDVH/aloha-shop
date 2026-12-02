@@ -22,13 +22,15 @@ import {
 import { toast } from "sonner";
 import { adminFetch } from "@/components/admin/api/adminFetch";
 
+type ShowcaseShippingMode = "auto" | "free" | "subsidy" | "fixed";
+
 type ShowcasePackageOption = {
   id: string;
   label: string;
   productMa: string;
   quantity: number;
   packagePrice: number;
-  shippingMode: "free" | "fixed" | "auto";
+  shippingMode: ShowcaseShippingMode;
   shippingFee: number;
   badgeText: string;
   giftNote: string;
@@ -46,7 +48,7 @@ type ShowcaseItem = {
   ctaLabel: string;
   allowRetail: boolean;
   retailLabel: string;
-  retailShippingMode: "auto" | "free" | "fixed";
+  retailShippingMode: ShowcaseShippingMode;
   retailShippingFee: number;
   packages: ShowcasePackageOption[];
 };
@@ -130,7 +132,9 @@ function normalizeShowcaseConfig(raw: ShowcaseConfig): ShowcaseConfig {
           allowRetail: it.allowRetail !== false,
           retailLabel: it.retailLabel || "",
           retailShippingMode:
-            it.retailShippingMode === "free" || it.retailShippingMode === "fixed"
+            it.retailShippingMode === "free" ||
+            it.retailShippingMode === "subsidy" ||
+            it.retailShippingMode === "fixed"
               ? it.retailShippingMode
               : "auto",
           retailShippingFee: Math.max(0, Number(it.retailShippingFee || 0)),
@@ -1175,11 +1179,15 @@ export function ShowcaseAdminPanel() {
                           </div>
 
                           {(editingItem.allowRetail !== false ||
-                            (editingItem.packages || []).length === 0) && (
+                            (editingItem.packages || []).length === 0) && (() => {
+                            const hasRetailShipAmount =
+                              editingItem.retailShippingMode === "fixed" ||
+                              editingItem.retailShippingMode === "subsidy";
+                            return (
                             <div className="grid grid-cols-12 gap-3 border-t border-amber-200/60 pt-2.5">
                               <div
                                 className={
-                                  editingItem.retailShippingMode === "fixed"
+                                  hasRetailShipAmount
                                     ? "col-span-12 sm:col-span-5"
                                     : "col-span-12 sm:col-span-7"
                                 }
@@ -1198,7 +1206,7 @@ export function ShowcaseAdminPanel() {
 
                               <div
                                 className={
-                                  editingItem.retailShippingMode === "fixed"
+                                  hasRetailShipAmount
                                     ? "col-span-6 sm:col-span-4"
                                     : "col-span-12 sm:col-span-5"
                                 }
@@ -1213,21 +1221,26 @@ export function ShowcaseAdminPanel() {
                                     updateItem(editingIndex, {
                                       retailShippingMode: val,
                                       retailShippingFee:
-                                        val === "fixed" ? editingItem.retailShippingFee || 30000 : 0,
+                                        val === "fixed" || val === "subsidy"
+                                          ? editingItem.retailShippingFee || 25000
+                                          : 0,
                                     })
                                   }
                                   options={[
                                     { value: "auto", label: "Theo cài đặt chung (địa chỉ)" },
                                     { value: "free", label: "Freeship (0đ)" },
-                                    { value: "fixed", label: "Phí cố định" },
+                                    { value: "subsidy", label: "Hỗ trợ ship (trừ vào cước)" },
+                                    { value: "fixed", label: "Đồng giá ship (khách trả cố định)" },
                                   ]}
                                 />
                               </div>
 
-                              {editingItem.retailShippingMode === "fixed" && (
+                              {hasRetailShipAmount && (
                                 <div className="col-span-6 sm:col-span-3">
                                   <label className="mb-1 block text-xs font-medium text-gray-700">
-                                    Tiền ship (VND)
+                                    {editingItem.retailShippingMode === "subsidy"
+                                      ? "Hỗ trợ tối đa (VND)"
+                                      : "Phí ship khách trả (VND)"}
                                   </label>
                                   <InputNumber
                                     min={0}
@@ -1246,7 +1259,8 @@ export function ShowcaseAdminPanel() {
                                 </div>
                               )}
                             </div>
-                          )}
+                            );
+                          })()}
                         </div>
 
                         {(editingItem.packages || []).length === 0 ? (
@@ -1389,79 +1403,108 @@ export function ShowcaseAdminPanel() {
                                 </div>
                               </div>
 
-                              <div className="grid grid-cols-12 gap-3">
-                                <div
-                                  className={
-                                    pkg.shippingMode === "fixed"
-                                      ? "col-span-6 sm:col-span-4"
-                                      : "col-span-12 sm:col-span-4"
-                                  }
-                                >
-                                  <label className="mb-1 block text-xs font-medium text-gray-700">
-                                    Phí ship của gói
-                                  </label>
-                                  <Select
-                                    style={{ width: "100%" }}
-                                    value={pkg.shippingMode}
-                                    onChange={(val) =>
-                                      updatePackage(editingIndex, pkg.id, {
-                                        shippingMode: val,
-                                        shippingFee: val === "fixed" ? pkg.shippingFee || 30000 : 0,
-                                      })
+                              {(() => {
+                                const hasPkgShipAmount =
+                                  pkg.shippingMode === "fixed" || pkg.shippingMode === "subsidy";
+                                return (
+                                <>
+                                <div className="grid grid-cols-12 gap-3">
+                                  <div
+                                    className={
+                                      hasPkgShipAmount
+                                        ? "col-span-6 sm:col-span-4"
+                                        : "col-span-12 sm:col-span-4"
                                     }
-                                    options={[
-                                      { value: "free", label: "Freeship (0đ)" },
-                                      { value: "fixed", label: "Phí cố định" },
-                                      { value: "auto", label: "Tự động theo địa chỉ" },
-                                    ]}
-                                  />
-                                </div>
-
-                                {pkg.shippingMode === "fixed" && (
-                                  <div className="col-span-6 sm:col-span-3">
+                                  >
                                     <label className="mb-1 block text-xs font-medium text-gray-700">
-                                      Tiền ship (VND)
+                                      Phí ship của gói
                                     </label>
-                                    <InputNumber
-                                      min={0}
-                                      step={1000}
+                                    <Select
                                       style={{ width: "100%" }}
-                                      value={pkg.shippingFee}
-                                      formatter={(val) =>
-                                        `${val ?? ""}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-                                      }
-                                      onChange={(v) =>
+                                      value={pkg.shippingMode}
+                                      onChange={(val) =>
                                         updatePackage(editingIndex, pkg.id, {
-                                          shippingFee: Math.max(0, Number(v || 0)),
+                                          shippingMode: val,
+                                          shippingFee:
+                                            val === "fixed" || val === "subsidy"
+                                              ? pkg.shippingFee || 25000
+                                              : 0,
                                         })
                                       }
+                                      options={[
+                                        { value: "free", label: "Freeship (0đ)" },
+                                        { value: "subsidy", label: "Hỗ trợ ship (trừ vào cước)" },
+                                        { value: "fixed", label: "Đồng giá ship (khách trả cố định)" },
+                                        { value: "auto", label: "Tính theo địa chỉ" },
+                                      ]}
                                     />
                                   </div>
-                                )}
 
-                                <div
-                                  className={
-                                    pkg.shippingMode === "fixed"
-                                      ? "col-span-12 sm:col-span-5"
-                                      : "col-span-12 sm:col-span-4"
-                                  }
-                                >
-                                  <label className="mb-1 block text-xs font-medium text-gray-700">
-                                    Quà tặng kèm / Ghi chú kho
-                                  </label>
-                                  <Input
-                                    value={pkg.giftNote}
-                                    onChange={(e) =>
-                                      updatePackage(editingIndex, pkg.id, {
-                                        giftNote: e.target.value,
-                                      })
+                                  {hasPkgShipAmount && (
+                                    <div className="col-span-6 sm:col-span-3">
+                                      <label className="mb-1 block text-xs font-medium text-gray-700">
+                                        {pkg.shippingMode === "subsidy"
+                                          ? "Hỗ trợ tối đa (VND)"
+                                          : "Phí ship khách trả (VND)"}
+                                      </label>
+                                      <InputNumber
+                                        min={0}
+                                        step={1000}
+                                        style={{ width: "100%" }}
+                                        value={pkg.shippingFee}
+                                        formatter={(val) =>
+                                          `${val ?? ""}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+                                        }
+                                        onChange={(v) =>
+                                          updatePackage(editingIndex, pkg.id, {
+                                            shippingFee: Math.max(0, Number(v || 0)),
+                                          })
+                                        }
+                                      />
+                                    </div>
+                                  )}
+
+                                  <div
+                                    className={
+                                      hasPkgShipAmount
+                                        ? "col-span-12 sm:col-span-5"
+                                        : "col-span-12 sm:col-span-4"
                                     }
-                                    placeholder="VD: Tặng phân bón"
-                                  />
+                                  >
+                                    <label className="mb-1 block text-xs font-medium text-gray-700">
+                                      Quà tặng kèm / Ghi chú kho
+                                    </label>
+                                    <Input
+                                      value={pkg.giftNote}
+                                      onChange={(e) =>
+                                        updatePackage(editingIndex, pkg.id, {
+                                          giftNote: e.target.value,
+                                        })
+                                      }
+                                      placeholder="VD: Tặng phân bón"
+                                    />
+                                  </div>
+
+                                  {!hasPkgShipAmount && (
+                                    <div className="col-span-12 sm:col-span-4">
+                                      <label className="mb-1 block text-xs font-medium text-gray-700">
+                                        Nhãn nổi bật (tùy chọn)
+                                      </label>
+                                      <Input
+                                        value={pkg.badgeText}
+                                        onChange={(e) =>
+                                          updatePackage(editingIndex, pkg.id, {
+                                            badgeText: e.target.value,
+                                          })
+                                        }
+                                        placeholder="VD: Phổ biến nhất"
+                                      />
+                                    </div>
+                                  )}
                                 </div>
 
-                                {pkg.shippingMode !== "fixed" && (
-                                  <div className="col-span-12 sm:col-span-4">
+                                {hasPkgShipAmount && (
+                                  <div>
                                     <label className="mb-1 block text-xs font-medium text-gray-700">
                                       Nhãn nổi bật (tùy chọn)
                                     </label>
@@ -1476,24 +1519,9 @@ export function ShowcaseAdminPanel() {
                                     />
                                   </div>
                                 )}
-                              </div>
-
-                              {pkg.shippingMode === "fixed" && (
-                                <div>
-                                  <label className="mb-1 block text-xs font-medium text-gray-700">
-                                    Nhãn nổi bật (tùy chọn)
-                                  </label>
-                                  <Input
-                                    value={pkg.badgeText}
-                                    onChange={(e) =>
-                                      updatePackage(editingIndex, pkg.id, {
-                                        badgeText: e.target.value,
-                                      })
-                                    }
-                                    placeholder="VD: Phổ biến nhất"
-                                  />
-                                </div>
-                              )}
+                                </>
+                                );
+                              })()}
                             </div>
                             );
                           })

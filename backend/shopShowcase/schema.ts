@@ -9,7 +9,7 @@ export const ShowcasePackageOptionSchema = z.object({
   productMa: z.string().trim().max(80).optional().default(""),
   quantity: z.number().int().min(1).max(100).default(1),
   packagePrice: z.number().min(0).max(500_000_000),
-  shippingMode: z.enum(["free", "fixed", "auto"]).default("free"),
+  shippingMode: z.enum(["free", "subsidy", "fixed", "auto"]).default("free"),
   shippingFee: z.number().min(0).max(50_000_000).optional().default(0),
   badgeText: z.string().trim().max(40).optional().default(""),
   giftNote: z.string().trim().max(160).optional().default(""),
@@ -36,7 +36,7 @@ export const ShowcaseItemInputSchema = z.object({
   ctaLabel: z.string().trim().max(40).optional().default("Mua ngay để được ưu đãi"),
   allowRetail: z.boolean().optional().default(true),
   retailLabel: z.string().trim().max(120).optional().default(""),
-  retailShippingMode: z.enum(["auto", "free", "fixed"]).optional().default("auto"),
+  retailShippingMode: z.enum(["auto", "free", "subsidy", "fixed"]).optional().default("auto"),
   retailShippingFee: z.number().min(0).max(50_000_000).optional().default(0),
   packages: z.array(ShowcasePackageOptionSchema).max(10).optional().default([]),
 });
