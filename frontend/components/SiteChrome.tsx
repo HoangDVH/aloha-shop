@@ -833,7 +833,7 @@ export function SiteFooter({ hideFloatingZalo = false }: { hideFloatingZalo?: bo
                 <div className="flex items-center gap-2.5">
                   <Clock size={15} strokeWidth={2} className="shrink-0 text-[var(--aloha-green)]" aria-hidden />
                   <span className="text-stone-500">Mở cửa:</span>
-                  <span>08:00 – 18:30 (Thứ 2 – Chủ Nhật)</span>
+                  <span>08:00 – 21:00 (Thứ 2 – Chủ Nhật)</span>
                 </div>
 
                 {footer.email && (

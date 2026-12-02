@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
@@ -609,12 +610,19 @@ export function QuickRegisterDrawer({
                 </span>
               </div>
             </div>
+            <Link
+              href="/"
+              onClick={onClose}
+              className="mt-5 block w-full rounded-full bg-emerald-700 py-3.5 text-center text-sm font-bold text-white shadow-md hover:bg-emerald-800"
+            >
+              Tiếp tục mua sắm tại Aloha
+            </Link>
             <button
               type="button"
               onClick={onClose}
-              className="mt-5 w-full rounded-full bg-emerald-700 py-3.5 text-sm font-bold text-white shadow-md"
+              className="mt-2.5 w-full py-2 text-xs font-semibold text-gray-500 hover:text-gray-800"
             >
-              Tiếp tục xem sản phẩm khác
+              Quay lại sản phẩm vừa xem
             </button>
           </div>
         ) : hasPackages && step === 1 ? (
@@ -1081,7 +1089,7 @@ export function QuickRegisterDrawer({
                       const found = wards.find((w) => w.name === name);
                       setWardCode(found ? found.code : "");
                     }}
-                    className="w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs outline-none focus:border-emerald-600 sm:text-sm"
+                    className="col-span-2 w-full rounded-xl border border-gray-300 bg-white px-2.5 py-2 text-xs outline-none focus:border-emerald-600 sm:text-sm"
                   >
                     <option value="">Phường/Xã *</option>
                     {wards.map((w) => (
@@ -1100,16 +1108,16 @@ export function QuickRegisterDrawer({
                       setWardCode("");
                     }}
                     placeholder="Phường/Xã *"
-                    className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs outline-none focus:border-emerald-600 sm:text-sm"
+                    className="col-span-2 w-full rounded-xl border border-gray-300 px-3 py-2 text-xs outline-none focus:border-emerald-600 sm:text-sm"
                   />
                 )}
 
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={shippingAddress}
                   onChange={(e) => setShippingAddress(e.target.value)}
-                  placeholder="Số nhà, tên đường"
-                  className="w-full rounded-xl border border-gray-300 px-3 py-2 text-xs outline-none focus:border-emerald-600 sm:text-sm"
+                  placeholder="Số nhà, hẻm, tên đường, tòa nhà..."
+                  className="col-span-2 w-full resize-none rounded-xl border border-gray-300 px-3 py-2 text-xs leading-snug outline-none focus:border-emerald-600 sm:text-sm"
                 />
               </div>
 

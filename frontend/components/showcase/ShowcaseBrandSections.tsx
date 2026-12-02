@@ -194,7 +194,7 @@ export function ShowcaseBrandSections() {
           </div>
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 shrink-0 text-[#2D5A27]" />
-            <span>08:00 – 18:30 (Thứ 2 – Chủ Nhật)</span>
+            <span>08:00 – 21:00 (Thứ 2 – Chủ Nhật)</span>
           </div>
           <div className="flex items-center gap-2">
             <Mail className="h-4 w-4 shrink-0 text-[#2D5A27]" />

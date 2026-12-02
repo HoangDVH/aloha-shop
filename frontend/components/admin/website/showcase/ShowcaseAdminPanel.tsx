@@ -157,6 +157,16 @@ function normalizeShowcaseConfig(raw: ShowcaseConfig): ShowcaseConfig {
   };
 }
 
+function isVideoMediaUrl(url?: string): boolean {
+  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(String(url || "").trim());
+}
+
+function resolveAdminThumb(verticalMediaUrl?: string, productImg?: string): string | undefined {
+  const custom = String(verticalMediaUrl || "").trim();
+  if (custom && !isVideoMediaUrl(custom)) return custom;
+  return productImg || undefined;
+}
+
 function normalizeProduct(p: CatalogProduct): ProductInfo {
   const img =
     (typeof p.anh === "string" && p.anh.trim()) ||
@@ -764,7 +774,8 @@ export function ShowcaseAdminPanel() {
                     <div className="divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
                       {config.items.map((item, idx) => {
                         const info = productMap[item.productMa];
-                        const thumb = item.verticalMediaUrl?.trim() || info?.anh;
+                        const hasVideo = isVideoMediaUrl(item.verticalMediaUrl);
+                        const thumb = resolveAdminThumb(item.verticalMediaUrl, info?.anh);
                         const displayName = item.customTitle?.trim() || info?.ten || item.productMa;
                         return (
                           <div
@@ -804,6 +815,7 @@ export function ShowcaseAdminPanel() {
                                     {displayName}
                                   </span>
                                   {item.badgeText && <Tag color="green">{item.badgeText}</Tag>}
+                                  {hasVideo && <Tag color="purple">Video</Tag>}
                                   {(item.packages?.length || 0) > 0 && (
                                     <Tag color="blue">{item.packages.length} gói chọn</Tag>
                                   )}
@@ -1091,7 +1103,7 @@ export function ShowcaseAdminPanel() {
             {/* Full-width Product Header (no clipping for long names) */}
             <div className="flex items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 pr-8">
               <ProductThumb
-                src={editingItem.verticalMediaUrl?.trim() || editingInfo?.anh}
+                src={resolveAdminThumb(editingItem.verticalMediaUrl, editingInfo?.anh)}
                 alt={editingInfo?.ten || editingItem.productMa}
                 size={52}
               />

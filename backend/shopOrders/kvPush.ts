@@ -286,44 +286,17 @@ export async function pushShopOrderToKiotViet(
     },
   };
 
-  const surchargeAmt = Math.max(0, Math.round(Number(input.shippingSurcharge?.amount) || 0));
-  const surchargeId = Math.round(Number(input.shippingSurcharge?.surchargeId) || 0);
-  if (surchargeId > 0 && surchargeAmt > 0) {
-    payload.surcharges = [
-      {
-        id: surchargeId,
-        code: input.shippingSurcharge?.surchargeCode || "THK000001",
-        name: input.shippingSurcharge?.surchargeName || "THU PHÍ SHIP",
-        value: surchargeAmt,
-      },
-    ];
-  }
-
   const api = kvApiBase();
-  const postOrder = (bodyPayload: Record<string, unknown>) =>
-    fetchJson(`${api}/orders`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Retailer: creds.retailer,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(bodyPayload),
-      timeout: 120_000,
-    });
-
-  let json: any;
-  try {
-    json = await postOrder(payload);
-  } catch (err: any) {
-    if (!payload.surcharges) throw err;
-    console.warn(
-      "[kv-order-push] retry without surcharges:",
-      err?.message || err
-    );
-    const { surcharges: _dropped, ...fallbackPayload } = payload;
-    json = await postOrder(fallbackPayload);
-  }
+  const json = await fetchJson(`${api}/orders`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Retailer: creds.retailer,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+    timeout: 120_000,
+  });
 
   const data = json?.data ?? json;
   const kvOrderId = data?.id ?? data?.orderId ?? json?.id;
