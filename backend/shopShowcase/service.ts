@@ -6,16 +6,38 @@ import { syncBus } from "../syncBus.js";
 import { SHOP_ORDERS, newShopOrderCode, type ShopOrderDetail } from "../shopOrders/models.js";
 import { holdOrderStock, pushOrderToKv } from "../shopOrders/create/kvOrderPush.js";
 import { isStepFail } from "../shopOrders/create/stepResult.js";
+import { holdPromotion, releasePromotionHold } from "../shopPromotions/redemptionService.js";
+import {
+  computeShowcaseQuote,
+  guestCustomerKeyFromPhone,
+  type ShowcaseQuoteResult,
+} from "./quoteHelper.js";
 import type {
   ShowcaseConfigUpdate,
   ShowcaseItemInput,
+  ShowcasePackageOption,
   ShowcaseQuickOrderInput,
+  ShowcaseQuoteInput,
 } from "./schema.js";
 
 export const SHOWCASE_COL = "shop_mobile_showcase";
 export const SHOWCASE_DOC_ID = "default";
 export const SHOWCASE_CACHE_KEY = "shop:showcase:public";
 const PRODUCTS_COL = "aloha_products";
+export const DEFAULT_SHOWCASE_CTA_LABEL = "Mua ngay để được ưu đãi";
+const LEGACY_SHOWCASE_CTA_LABELS = new Set([
+  "Đăng ký nhận ưu đãi",
+  "Đăng ký nhận ưu đãi ngay",
+  "Đăng kí nhận ưu đãi",
+]);
+
+function normalizeCtaLabel(raw?: string): string {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed || LEGACY_SHOWCASE_CTA_LABELS.has(trimmed)) {
+    return DEFAULT_SHOWCASE_CTA_LABEL;
+  }
+  return trimmed;
+}
 
 export type ShowcaseConfigDoc = {
   id: string;
@@ -23,6 +45,10 @@ export type ShowcaseConfigDoc = {
   promoBannerText: string;
   promoEnabled: boolean;
   hideOutOfStock: boolean;
+  enablePromotions: boolean;
+  enableShippingFee: boolean;
+  freeShipOverride: boolean;
+  defaultPromotionCode: string;
   items: ShowcaseItemInput[];
   updatedAt: Date;
   updatedBy?: string;
@@ -43,12 +69,17 @@ export type PublicShowcaseItem = {
   verticalMediaUrl: string;
   unit: string;
   sortOrder: number;
+  packages: ShowcasePackageOption[];
 };
 
 export type PublicShowcasePayload = {
   pageTitle: string;
   promoBannerText: string;
   promoEnabled: boolean;
+  enablePromotions: boolean;
+  enableShippingFee: boolean;
+  freeShipOverride: boolean;
+  defaultPromotionCode: string;
   items: PublicShowcaseItem[];
 };
 
@@ -76,14 +107,22 @@ function defaultConfig(): ShowcaseConfigDoc {
     promoBannerText: "Ưu đãi giao nhanh toàn quốc — Đặt hàng chỉ 1 chạm",
     promoEnabled: true,
     hideOutOfStock: false,
+    enablePromotions: true,
+    enableShippingFee: true,
+    freeShipOverride: false,
+    defaultPromotionCode: "",
     items: [],
     updatedAt: new Date(0),
   };
 }
 
 function resolvePrice(doc: Record<string, unknown>): number {
-  const n = Number(doc.giaWeb ?? doc.giaBan ?? doc.giaChung ?? doc.basePrice ?? 0);
-  return Number.isFinite(n) && n >= 0 ? n : 0;
+  const candidates = [doc.giaWeb, doc.giaBan, doc.giaChung, doc.basePrice];
+  for (const raw of candidates) {
+    const n = Number(raw);
+    if (Number.isFinite(n) && n > 0) return n;
+  }
+  return 0;
 }
 
 function resolveOriginalPrice(doc: Record<string, unknown>, salePrice: number): number {
@@ -125,7 +164,69 @@ export async function getAdminShowcaseConfig(shopDb: Db): Promise<ShowcaseConfig
   const doc = await shopDb
     .collection<ShowcaseConfigDoc>(SHOWCASE_COL)
     .findOne({ id: SHOWCASE_DOC_ID }, { projection: { _id: 0 } });
-  return doc ? { ...defaultConfig(), ...doc } : defaultConfig();
+  const merged = doc ? { ...defaultConfig(), ...doc } : defaultConfig();
+  return {
+    ...merged,
+    items: Array.isArray(merged.items)
+      ? merged.items.map((it) => ({
+          ...it,
+          ctaLabel: normalizeCtaLabel(it.ctaLabel),
+          packages: Array.isArray(it.packages) ? it.packages : [],
+        }))
+      : [],
+  };
+}
+
+export type AdminShowcaseProductInfo = {
+  ma: string;
+  ten: string;
+  anh: string;
+  price: number;
+  ton: number;
+};
+
+export async function getAdminShowcaseProductMap(
+  shopDb: Db,
+  productMas: string[]
+): Promise<Record<string, AdminShowcaseProductInfo>> {
+  const codes = Array.from(new Set(productMas.map((c) => String(c || "").trim()).filter(Boolean)));
+  if (!codes.length) return {};
+  const docs = await shopDb
+    .collection(PRODUCTS_COL)
+    .find(
+      { ma: { $in: codes } },
+      {
+        projection: {
+          _id: 0,
+          ma: 1,
+          ten: 1,
+          anh: 1,
+          images: 1,
+          giaWeb: 1,
+          giaBan: 1,
+          giaChung: 1,
+          basePrice: 1,
+          ton: 1,
+          onHand: 1,
+          kvTon: 1,
+        },
+      }
+    )
+    .toArray();
+  const out: Record<string, AdminShowcaseProductInfo> = {};
+  for (const d of docs) {
+    const rec = d as Record<string, unknown>;
+    const ma = String(rec.ma || "").trim();
+    if (!ma) continue;
+    out[ma] = {
+      ma,
+      ten: String(rec.ten || ma).trim(),
+      anh: resolveImage(rec),
+      price: resolvePrice(rec),
+      ton: resolveStock(rec),
+    };
+  }
+  return out;
 }
 
 export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePayload> {
@@ -143,6 +244,10 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
         pageTitle: cfg.pageTitle,
         promoBannerText: cfg.promoBannerText,
         promoEnabled: cfg.promoEnabled,
+        enablePromotions: cfg.enablePromotions !== false,
+        enableShippingFee: cfg.enableShippingFee !== false,
+        freeShipOverride: Boolean(cfg.freeShipOverride),
+        defaultPromotionCode: String(cfg.defaultPromotionCode || "").trim().toUpperCase(),
         items: [],
       };
     }
@@ -201,7 +306,7 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
         displayTitle: item.customTitle?.trim() || productName,
         subtitle: item.customSubtitle?.trim() || String(prod.moTaNgan || "").trim(),
         badgeText: item.badgeText?.trim() || "",
-        ctaLabel: item.ctaLabel?.trim() || "Đăng ký nhận ưu đãi",
+        ctaLabel: normalizeCtaLabel(item.ctaLabel),
         price,
         originalPrice,
         stock,
@@ -210,6 +315,7 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
         verticalMediaUrl: item.verticalMediaUrl?.trim() || imageUrl,
         unit: String(prod.donViTinh || "").trim(),
         sortOrder: item.sortOrder,
+        packages: Array.isArray(item.packages) ? item.packages : [],
       });
     }
 
@@ -217,6 +323,10 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
       pageTitle: cfg.pageTitle,
       promoBannerText: cfg.promoBannerText,
       promoEnabled: cfg.promoEnabled,
+      enablePromotions: cfg.enablePromotions !== false,
+      enableShippingFee: cfg.enableShippingFee !== false,
+      freeShipOverride: Boolean(cfg.freeShipOverride),
+      defaultPromotionCode: String(cfg.defaultPromotionCode || "").trim().toUpperCase(),
       items: hydrated,
     };
   }, 30);
@@ -235,6 +345,10 @@ export async function getPublicShowcaseProduct(
     pageTitle: item.displayTitle || payload.pageTitle,
     promoBannerText: payload.promoBannerText,
     promoEnabled: payload.promoEnabled,
+    enablePromotions: payload.enablePromotions,
+    enableShippingFee: payload.enableShippingFee,
+    freeShipOverride: payload.freeShipOverride,
+    defaultPromotionCode: payload.defaultPromotionCode,
     item,
   };
 }
@@ -252,7 +366,14 @@ export async function updateShowcaseConfig(
   }));
 
   if (normalizedItems.length > 0) {
-    const codes = Array.from(new Set(normalizedItems.map((i) => i.productMa)));
+    const codes = Array.from(
+      new Set(
+        normalizedItems.flatMap((i) => [
+          i.productMa,
+          ...((i.packages || []).map((p) => p.productMa?.trim()).filter(Boolean) as string[]),
+        ])
+      )
+    );
     const found = await shopDb
       .collection(PRODUCTS_COL)
       .find({ ma: { $in: codes } }, { projection: { _id: 0, ma: 1 } })
@@ -271,7 +392,15 @@ export async function updateShowcaseConfig(
     promoBannerText: payload.promoBannerText ?? "",
     promoEnabled: payload.promoEnabled,
     hideOutOfStock: payload.hideOutOfStock,
-    items: normalizedItems,
+    enablePromotions: payload.enablePromotions !== false,
+    enableShippingFee: payload.enableShippingFee !== false,
+    freeShipOverride: Boolean(payload.freeShipOverride),
+    defaultPromotionCode: String(payload.defaultPromotionCode || "").trim().toUpperCase(),
+    items: normalizedItems.map((it) => ({
+      ...it,
+      ctaLabel: normalizeCtaLabel(it.ctaLabel),
+      packages: Array.isArray(it.packages) ? it.packages : [],
+    })),
     updatedAt: now,
     updatedBy,
   };
@@ -289,16 +418,43 @@ export async function updateShowcaseConfig(
   return { ok: true, config: nextDoc };
 }
 
-export async function createShowcaseQuickOrder(
+function resolveSelectedPackage(
+  cfg: ShowcaseConfigDoc,
+  itemProductMa: string,
+  packageId?: string
+): { pkg: ShowcasePackageOption | null; error?: string } {
+  const needle = itemProductMa.trim().toLowerCase();
+  const showcaseItem = cfg.items.find((i) => i.productMa.trim().toLowerCase() === needle);
+  const packages = Array.isArray(showcaseItem?.packages) ? showcaseItem.packages : [];
+  const requestedId = String(packageId || "").trim();
+  if (requestedId) {
+    const found = packages.find((p) => p.id === requestedId);
+    if (!found) {
+      return { pkg: null, error: "Gói sản phẩm không tồn tại hoặc đã thay đổi" };
+    }
+    return { pkg: found };
+  }
+  return { pkg: null };
+}
+
+export async function quoteShowcaseOrder(
   shopDb: Db,
-  input: ShowcaseQuickOrderInput,
+  input: ShowcaseQuoteInput,
   mainDb?: Db
 ): Promise<
-  | { ok: true; orderCode: string; orderId: string; total: number; replayed?: boolean }
+  | { ok: true; quote: ShowcaseQuoteResult }
   | { ok: false; status: number; error: string }
 > {
+  const cfg = await getAdminShowcaseConfig(shopDb);
+  const resolvedPkg = resolveSelectedPackage(cfg, input.productMa, input.packageId);
+  if (resolvedPkg.error) {
+    return { ok: false, status: 400, error: resolvedPkg.error };
+  }
+  const selectedPkg = resolvedPkg.pkg;
+  const targetMa = selectedPkg?.productMa?.trim() || input.productMa;
+
   const prod = await shopDb.collection(PRODUCTS_COL).findOne(
-    { ma: input.productMa },
+    { ma: targetMa },
     {
       projection: {
         _id: 0,
@@ -308,6 +464,142 @@ export async function createShowcaseQuickOrder(
         giaBan: 1,
         giaChung: 1,
         basePrice: 1,
+        trongLuong: 1,
+        categoryId: 1,
+        ngungKinhDoanh: 1,
+      },
+    }
+  );
+
+  if (!prod || prod.ngungKinhDoanh === true) {
+    return { ok: false, status: 404, error: "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh" };
+  }
+
+  const unitPrice = resolvePrice(prod as Record<string, unknown>);
+  if (unitPrice <= 0) {
+    return { ok: false, status: 400, error: "Sản phẩm chưa có giá bán hợp lệ" };
+  }
+
+  const effectiveQuantity = selectedPkg ? selectedPkg.quantity : input.quantity;
+  const shipMode = selectedPkg ? selectedPkg.shippingMode : null;
+
+  const quote = await computeShowcaseQuote({
+    shopDb,
+    mainDb,
+    product: {
+      ma: String(prod.ma || targetMa),
+      ten: String(prod.ten || targetMa).trim(),
+      price: unitPrice,
+      trongLuong: Number(prod.trongLuong || 0) || 0,
+      categoryId: prod.categoryId ? String(prod.categoryId) : undefined,
+    },
+    quantity: effectiveQuantity,
+    province: input.province,
+    district: input.district,
+    ward: input.ward,
+    ghnDistrictId: input.ghnDistrictId,
+    ghnWardCode: input.ghnWardCode,
+    promotionCode: selectedPkg ? "" : input.promotionCode || cfg.defaultPromotionCode || "",
+    customerPhone: input.customerPhone,
+    options: selectedPkg
+      ? {
+          enablePromotions: false,
+          enableShippingFee: shipMode === "auto" && cfg.enableShippingFee !== false,
+          freeShipOverride: shipMode === "free",
+        }
+      : {
+          enablePromotions: cfg.enablePromotions !== false,
+          enableShippingFee: cfg.enableShippingFee !== false,
+          freeShipOverride: Boolean(cfg.freeShipOverride),
+        },
+  });
+
+  if (selectedPkg) {
+    const pkgPrice = Math.max(0, Number(selectedPkg.packagePrice) || 0);
+    const fixedShip =
+      selectedPkg.shippingMode === "fixed"
+        ? Math.max(0, Number(selectedPkg.shippingFee) || 0)
+        : null;
+    const shippingFeeCharged =
+      fixedShip !== null ? fixedShip : quote.shippingFeeCharged;
+    const shippingFee = fixedShip !== null ? fixedShip : quote.shippingFee;
+    const freeShipApplied =
+      selectedPkg.shippingMode === "free" ||
+      (fixedShip !== null ? fixedShip === 0 : quote.freeShipApplied);
+
+    return {
+      ok: true,
+      quote: {
+        ...quote,
+        unitPrice: Math.round(pkgPrice / effectiveQuantity),
+        subtotal: pkgPrice,
+        flashSavings: 0,
+        goodsDiscount: 0,
+        shippingFee,
+        shippingDiscount: 0,
+        shippingFeeCharged,
+        freeShipApplied,
+        shippingEstimateStatus:
+          fixedShip !== null ? "estimated" : quote.shippingEstimateStatus,
+        total: pkgPrice + shippingFeeCharged,
+        appliedPromotion: null,
+        shippingPromotion: null,
+        candidates: [],
+        codeError: null,
+        selectedPackage: {
+          id: selectedPkg.id,
+          label: selectedPkg.label,
+          productMa: targetMa,
+          quantity: selectedPkg.quantity,
+          packagePrice: pkgPrice,
+          shippingMode: selectedPkg.shippingMode,
+          shippingFee: fixedShip ?? shippingFeeCharged,
+          giftNote: selectedPkg.giftNote || "",
+        },
+      },
+    };
+  }
+
+  return { ok: true, quote };
+}
+
+export async function createShowcaseQuickOrder(
+  shopDb: Db,
+  input: ShowcaseQuickOrderInput,
+  mainDb?: Db
+): Promise<
+  | {
+      ok: true;
+      orderCode: string;
+      orderId: string;
+      subtotal: number;
+      discount: number;
+      shippingFeeCharged: number;
+      total: number;
+      replayed?: boolean;
+    }
+  | { ok: false; status: number; error: string }
+> {
+  const cfg = await getAdminShowcaseConfig(shopDb);
+  const resolvedPkg = resolveSelectedPackage(cfg, input.productMa, input.packageId);
+  if (resolvedPkg.error) {
+    return { ok: false, status: 400, error: resolvedPkg.error };
+  }
+  const selectedPkg = resolvedPkg.pkg;
+  const actualProductMa = selectedPkg?.productMa?.trim() || input.productMa;
+
+  const prod = await shopDb.collection(PRODUCTS_COL).findOne(
+    { ma: actualProductMa },
+    {
+      projection: {
+        _id: 0,
+        ma: 1,
+        ten: 1,
+        giaWeb: 1,
+        giaBan: 1,
+        giaChung: 1,
+        basePrice: 1,
+        trongLuong: 1,
         anh: 1,
         images: 1,
         categoryId: 1,
@@ -319,8 +611,8 @@ export async function createShowcaseQuickOrder(
     return { ok: false, status: 404, error: "Sản phẩm không tồn tại hoặc đã ngừng kinh doanh" };
   }
 
-  const unitPrice = resolvePrice(prod as Record<string, unknown>);
-  if (unitPrice <= 0) {
+  const baseUnitPrice = resolvePrice(prod as Record<string, unknown>);
+  if (baseUnitPrice <= 0) {
     return { ok: false, status: 400, error: "Sản phẩm chưa có giá bán hợp lệ" };
   }
 
@@ -339,15 +631,90 @@ export async function createShowcaseQuickOrder(
       ok: true,
       orderCode: String(existing.code || ""),
       orderId: String(existing._id),
+      subtotal: Number(existing.subtotal || 0),
+      discount: Number(existing.discount || 0),
+      shippingFeeCharged: Number(existing.shippingFeeCharged || 0),
       total: Number(existing.total || 0),
       replayed: true,
     };
   }
 
-  const subtotal = unitPrice * input.quantity;
+  const productName = String(prod.ten || actualProductMa).trim();
+  const effectiveQuantity = selectedPkg ? selectedPkg.quantity : input.quantity;
+  const effectivePromoCode = selectedPkg ? "" : String(input.promotionCode || "").trim().toUpperCase();
+  const shipMode = selectedPkg ? selectedPkg.shippingMode : null;
+
+  const quote = await computeShowcaseQuote({
+    shopDb,
+    mainDb,
+    product: {
+      ma: String(prod.ma || actualProductMa),
+      ten: productName,
+      price: baseUnitPrice,
+      trongLuong: Number(prod.trongLuong || 0) || 0,
+      categoryId: prod.categoryId ? String(prod.categoryId) : undefined,
+    },
+    quantity: effectiveQuantity,
+    province: input.province,
+    district: input.district,
+    ward: input.ward,
+    ghnDistrictId: input.ghnDistrictId,
+    ghnWardCode: input.ghnWardCode,
+    promotionCode: effectivePromoCode,
+    customerPhone: input.customerPhone,
+    options: selectedPkg
+      ? {
+          enablePromotions: false,
+          enableShippingFee: shipMode === "auto" && cfg.enableShippingFee !== false,
+          freeShipOverride: shipMode === "free",
+        }
+      : {
+          enablePromotions: cfg.enablePromotions !== false,
+          enableShippingFee: cfg.enableShippingFee !== false,
+          freeShipOverride: Boolean(cfg.freeShipOverride),
+        },
+  });
+
+  if (effectivePromoCode && quote.codeError) {
+    return { ok: false, status: 400, error: quote.codeError };
+  }
+
+  let unitPrice = quote.unitPrice;
+  let subtotal = quote.subtotal;
+  let goodsDiscount = quote.goodsDiscount;
+  let shippingFee = quote.shippingFee;
+  let shippingFeeCharged = quote.shippingFeeCharged;
+  let freeShipApplied = quote.freeShipApplied;
+  let shippingEstimateStatus = quote.shippingEstimateStatus;
+  let total = quote.total;
+
+  if (selectedPkg) {
+    const pkgPrice = Math.max(0, Number(selectedPkg.packagePrice) || 0);
+    const catalogSubtotal = baseUnitPrice * effectiveQuantity;
+    if (pkgPrice <= catalogSubtotal) {
+      unitPrice = baseUnitPrice;
+      subtotal = catalogSubtotal;
+      goodsDiscount = catalogSubtotal - pkgPrice;
+    } else {
+      unitPrice = Math.round(pkgPrice / effectiveQuantity);
+      subtotal = pkgPrice;
+      goodsDiscount = 0;
+    }
+    const fixedShip =
+      selectedPkg.shippingMode === "fixed"
+        ? Math.max(0, Number(selectedPkg.shippingFee) || 0)
+        : null;
+    if (fixedShip !== null) {
+      shippingFee = fixedShip;
+      shippingFeeCharged = fixedShip;
+      freeShipApplied = fixedShip === 0;
+      shippingEstimateStatus = "estimated";
+    }
+    total = pkgPrice + shippingFeeCharged;
+  }
+
   const now = new Date();
   const code = newShopOrderCode();
-  const productName = String(prod.ten || input.productMa).trim();
   const fullAddress = [
     input.shippingAddress.trim(),
     input.ward.trim(),
@@ -357,14 +724,62 @@ export async function createShowcaseQuickOrder(
     .filter(Boolean)
     .join(", ");
 
+  // Hold promotion redemptions (goods and/or shipping) only when NOT using a combo package
+  const customerKey = guestCustomerKeyFromPhone(input.customerPhone);
+  let heldAnyPromo = false;
+  if (!selectedPkg && quote.appliedPromotion && quote.appliedPromotion.discountAmount > 0) {
+    const holdGoods = await holdPromotion(shopDb, {
+      orderCode: code,
+      promotionId: quote.appliedPromotion.promotionId,
+      promotionCode: quote.appliedPromotion.code,
+      discountAmount: quote.appliedPromotion.discountAmount,
+      benefitType: "goods",
+      buyerId: "guest_showcase",
+      buyerPhone: input.customerPhone.trim(),
+      customerKey,
+      idempotencyKey,
+    });
+    if (holdGoods.ok === false) {
+      return { ok: false, status: 400, error: holdGoods.error || "Ưu đãi không còn khả dụng" };
+    }
+    heldAnyPromo = true;
+  }
+  if (!selectedPkg && quote.shippingPromotion && quote.shippingPromotion.discountAmount > 0) {
+    const holdShip = await holdPromotion(shopDb, {
+      orderCode: code,
+      promotionId: quote.shippingPromotion.promotionId,
+      discountAmount: quote.shippingPromotion.discountAmount,
+      benefitType: "shipping",
+      buyerId: "guest_showcase",
+      buyerPhone: input.customerPhone.trim(),
+      customerKey,
+      idempotencyKey,
+    });
+    if (holdShip.ok === false) {
+      if (heldAnyPromo) await releasePromotionHold(shopDb, code).catch(() => undefined);
+      return {
+        ok: false,
+        status: 409,
+        error: holdShip.error || "Hỗ trợ phí ship không còn khả dụng, vui lòng thử lại",
+      };
+    }
+    heldAnyPromo = true;
+  }
+
+  const pkgNotePart = selectedPkg
+    ? `[Gói: ${selectedPkg.label}${selectedPkg.giftNote ? ` | Quà: ${selectedPkg.giftNote}` : ""}]`
+    : "";
+  const rawUserNote = input.customerNote?.trim() || "";
+  const combinedNote = [pkgNotePart, rawUserNote].filter(Boolean).join(" ").trim();
+
   const orderDetails: ShopOrderDetail[] = [
     {
-      productCode: input.productMa,
+      productCode: actualProductMa,
       categoryId: prod.categoryId ? String(prod.categoryId) : undefined,
       productName,
-      quantity: input.quantity,
+      quantity: effectiveQuantity,
       price: unitPrice,
-      variantLabel: input.variantLabel?.trim() || undefined,
+      variantLabel: selectedPkg ? selectedPkg.label : input.variantLabel?.trim() || undefined,
       imageUrl: resolveImage(prod as Record<string, unknown>) || undefined,
       priceKind: "web",
     },
@@ -384,14 +799,28 @@ export async function createShowcaseQuickOrder(
     shippingAddress: fullAddress,
     orderDetails,
     subtotal,
-    discount: 0,
-    shippingFeeCharged: 0,
-    total: subtotal,
+    discount: goodsDiscount,
+    goodsDiscount,
+    shippingFee,
+    shippingDiscount: selectedPkg ? 0 : quote.shippingDiscount,
+    shippingFeeCharged,
+    freeShipApplied,
+    shippingEstimateStatus,
+    shippingCarrier: quote.shippingCarrier,
+    promotionId: selectedPkg ? null : quote.appliedPromotion?.promotionId || null,
+    promotionCode: selectedPkg ? null : quote.appliedPromotion?.code || null,
+    promotionTitle: selectedPkg ? null : quote.appliedPromotion?.title || null,
+    shippingPromotionId: selectedPkg ? null : quote.shippingPromotion?.promotionId || null,
+    shippingPromotionTitle: selectedPkg ? null : quote.shippingPromotion?.title || null,
+    packageId: selectedPkg?.id || null,
+    packageLabel: selectedPkg?.label || null,
+    packageGiftNote: selectedPkg?.giftNote || "",
+    total,
     paymentMethod: "Cash",
     usingCod: true,
     paymentStatus: "cod",
     status: "cho_xac_nhan",
-    customerNote: input.customerNote?.trim() || "",
+    customerNote: combinedNote,
     idempotencyKey,
     bodyHash,
     createdAt: now,
@@ -412,7 +841,7 @@ export async function createShowcaseQuickOrder(
         orderDetails,
         customerName: input.customerName.trim(),
         customerPhone: input.customerPhone.trim(),
-        customerNote: input.customerNote?.trim() || "",
+        customerNote: combinedNote,
         address: {
           deliveryMethod: "giao_tan_noi",
           shippingAddress: input.shippingAddress.trim() || fullAddress,
@@ -428,9 +857,9 @@ export async function createShowcaseQuickOrder(
         ctvNote: "Showcase",
         kvPreOrderHint: "",
         reviewKvDescription: "",
-        total: subtotal,
-        shippingFeeCharged: 0,
-        discount: 0,
+        total,
+        shippingFeeCharged,
+        discount: goodsDiscount,
       };
       await holdOrderStock(kvCtx);
       const kvRes = await pushOrderToKv(kvCtx);
@@ -447,9 +876,15 @@ export async function createShowcaseQuickOrder(
       ok: true,
       orderCode: finalCode,
       orderId: String(ins.insertedId),
-      total: subtotal,
+      subtotal,
+      discount: goodsDiscount,
+      shippingFeeCharged,
+      total,
     };
   } catch (err: unknown) {
+    if (heldAnyPromo) {
+      await releasePromotionHold(shopDb, code).catch(() => undefined);
+    }
     const mongoErr = err as { code?: number };
     if (mongoErr?.code === 11000) {
       const replay = await ordersCol.findOne({ idempotencyKey });
@@ -458,6 +893,9 @@ export async function createShowcaseQuickOrder(
           ok: true,
           orderCode: String(replay.code || ""),
           orderId: String(replay._id),
+          subtotal: Number(replay.subtotal || 0),
+          discount: Number(replay.discount || 0),
+          shippingFeeCharged: Number(replay.shippingFeeCharged || 0),
           total: Number(replay.total || 0),
           replayed: true,
         };

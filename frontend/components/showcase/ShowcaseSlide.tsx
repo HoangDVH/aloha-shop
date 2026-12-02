@@ -55,7 +55,7 @@ function renderBetweenBlock(
           onClick={() => onOpenRegister(item)}
           className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 py-3.5 text-sm font-extrabold uppercase tracking-wide text-stone-950 shadow-lg transition active:scale-[0.98]"
         >
-          {item.ctaLabel || "Đăng ký nhận ưu đãi ngay"}
+          {item.ctaLabel || "Mua ngay để được ưu đãi"}
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>

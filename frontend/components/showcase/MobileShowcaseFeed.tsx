@@ -150,7 +150,7 @@ export function MobileShowcaseFeed({
               onClick={() => setSelectedItem(activeItem)}
               className="shrink-0 rounded-full bg-gradient-to-r from-emerald-700 to-green-600 px-5 py-3 text-sm font-bold text-white shadow-lg transition active:scale-[0.98]"
             >
-              {activeItem.ctaLabel || "Đăng ký nhận ưu đãi"}
+              {activeItem.ctaLabel || "Mua ngay để được ưu đãi"}
             </button>
           </div>
         </div>
@@ -159,6 +159,10 @@ export function MobileShowcaseFeed({
       {/* Quick registration / COD order drawer */}
       <QuickRegisterDrawer
         item={selectedItem}
+        enablePromotions={initialData.enablePromotions !== false}
+        enableShippingFee={initialData.enableShippingFee !== false}
+        freeShipOverride={Boolean(initialData.freeShipOverride)}
+        defaultPromotionCode={initialData.defaultPromotionCode || ""}
         onClose={() => setSelectedItem(null)}
       />
     </div>

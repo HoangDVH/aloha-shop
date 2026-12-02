@@ -23,6 +23,10 @@ async function loadInitialShowcase(): Promise<PublicShowcasePayload> {
       pageTitle: items[0]?.displayTitle || data.pageTitle || "Ưu đãi nổi bật",
       promoBannerText: data.promoBannerText || "",
       promoEnabled: Boolean(data.promoEnabled),
+      enablePromotions: data.enablePromotions !== false,
+      enableShippingFee: data.enableShippingFee !== false,
+      freeShipOverride: Boolean(data.freeShipOverride),
+      defaultPromotionCode: data.defaultPromotionCode || "",
       items,
     };
   } catch {
@@ -30,6 +34,10 @@ async function loadInitialShowcase(): Promise<PublicShowcasePayload> {
       pageTitle: "Ưu đãi nổi bật",
       promoBannerText: "",
       promoEnabled: false,
+      enablePromotions: true,
+      enableShippingFee: true,
+      freeShipOverride: false,
+      defaultPromotionCode: "",
       items: [],
     };
   }
@@ -39,7 +47,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const data = await loadInitialShowcase();
   return {
     title: `${data.pageTitle} | Aloha Shop`,
-    description: data.promoBannerText || "Xem nhanh sản phẩm và đăng ký nhận ưu đãi.",
+    description: data.promoBannerText || "Xem nhanh sản phẩm và mua ngay để được ưu đãi.",
   };
 }
 

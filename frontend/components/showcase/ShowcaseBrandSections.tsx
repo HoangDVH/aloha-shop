@@ -31,7 +31,7 @@ export function ShowcaseBrandSections() {
         </div>
 
         <h2 className="text-2xl font-extrabold leading-tight text-slate-900">
-          Hơn 8 năm <span className="text-[#2D5A27]">gieo mầm xanh</span> cho không gian Việt
+          Hơn 4 năm <span className="text-[#2D5A27]">gieo mầm xanh</span> cho không gian Việt
         </h2>
 
         <div className="mt-4 grid grid-cols-2 gap-2.5">
