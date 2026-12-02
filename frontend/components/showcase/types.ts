@@ -30,6 +30,10 @@ export type PublicShowcaseItem = {
   verticalMediaUrl: string;
   unit: string;
   sortOrder: number;
+  allowRetail?: boolean;
+  retailLabel?: string;
+  retailShippingMode?: "auto" | "free" | "fixed";
+  retailShippingFee?: number;
   packages?: ShowcasePackageOption[];
 };
 

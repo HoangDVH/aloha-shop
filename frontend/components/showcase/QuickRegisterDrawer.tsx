@@ -156,10 +156,11 @@ export function QuickRegisterDrawer({
     if (!item) return;
     setRequestId(makeRequestId());
     const pkgs = Array.isArray(item.packages) ? item.packages : [];
+    const canRetail = item.allowRetail !== false || pkgs.length === 0;
     const preselectedPkg =
       (initialPackageId ? pkgs.find((p) => p.id === initialPackageId) : null) ||
       pkgs.find((p) => p.isDefault) ||
-      null;
+      (!canRetail ? pkgs[0] : null);
     if (pkgs.length > 0) {
       setStep(1);
       setSelectedPackageId(preselectedPkg ? preselectedPkg.id : SINGLE_OPTION_ID);
@@ -275,11 +276,31 @@ export function QuickRegisterDrawer({
 
   if (!item) return null;
 
+  const allowRetail = item.allowRetail !== false || packages.length === 0;
+  const retailShippingMode = item.retailShippingMode || "auto";
+  const retailShippingFee = Math.max(0, Number(item.retailShippingFee || 0));
+  const retailDisplayLabel = item.retailLabel?.trim() || `Mua lẻ • ${item.displayTitle}`;
+  const retailShipText =
+    retailShippingMode === "free"
+      ? "Freeship"
+      : retailShippingMode === "fixed"
+        ? retailShippingFee === 0
+          ? "Freeship"
+          : `Hỗ trợ ship ${retailShippingFee.toLocaleString("vi-VN")}đ`
+        : !enableShippingFee || freeShipOverride
+          ? "Freeship"
+          : "Ship theo địa chỉ";
+
+  const activeShippingMode: "free" | "fixed" | "auto" = selectedPkg
+    ? selectedPkg.shippingMode
+    : retailShippingMode;
+  const activeShippingFee = selectedPkg
+    ? Math.max(0, Number(selectedPkg.shippingFee || 0))
+    : retailShippingFee;
+
   const fallbackSubtotal = selectedPkg ? selectedPkg.packagePrice : item.price * quantity;
   const fallbackShip =
-    selectedPkg && selectedPkg.shippingMode === "fixed"
-      ? Math.max(0, Number(selectedPkg.shippingFee || 0))
-      : 0;
+    activeShippingMode === "fixed" ? activeShippingFee : 0;
   const displayUnitPrice = quote ? quote.unitPrice : item.price;
   const singleUnitPrice = selectedPkg ? item.price : displayUnitPrice;
   const subtotal = quote ? quote.subtotal : fallbackSubtotal;
@@ -312,9 +333,7 @@ export function QuickRegisterDrawer({
           ? "Freeship"
           : `Hỗ trợ ship ${Number(selectedPkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
         : "Ship theo địa chỉ"
-    : !enableShippingFee || freeShipOverride
-      ? "Freeship"
-      : "Ship theo địa chỉ";
+    : retailShipText;
 
   const handleApplyPromoCode = () => {
     setAppliedPromoCode(promoInput.trim().toUpperCase());
@@ -372,12 +391,11 @@ export function QuickRegisterDrawer({
   };
 
   const renderShippingBadgeText = () => {
-    if (selectedPkg) {
-      if (selectedPkg.shippingMode === "free") return "Freeship";
-      if (selectedPkg.shippingMode === "fixed") {
-        const fee = Math.max(0, Number(selectedPkg.shippingFee || 0));
-        return fee === 0 ? "Freeship" : `Hỗ trợ ship ${fee.toLocaleString("vi-VN")}đ`;
-      }
+    if (activeShippingMode === "free") return "Freeship";
+    if (activeShippingMode === "fixed") {
+      return activeShippingFee === 0
+        ? "Freeship"
+        : `Hỗ trợ ship ${activeShippingFee.toLocaleString("vi-VN")}đ`;
     }
     if (!enableShippingFee || freeShipOverride) return "Freeship";
     if (!quote || quote.shippingEstimateStatus === "missing_address") return "Chưa tính ship";
@@ -388,18 +406,17 @@ export function QuickRegisterDrawer({
   };
 
   const renderShippingValue = () => {
-    if (selectedPkg) {
-      if (selectedPkg.shippingMode === "free") {
-        return <span className="font-semibold text-emerald-700">Miễn phí (Freeship)</span>;
-      }
-      if (selectedPkg.shippingMode === "fixed") {
-        const fee = Math.max(0, Number(selectedPkg.shippingFee || 0));
-        return fee === 0 ? (
-          <span className="font-semibold text-emerald-700">Miễn phí</span>
-        ) : (
-          <span className="font-semibold text-gray-900">{fee.toLocaleString("vi-VN")}đ</span>
-        );
-      }
+    if (activeShippingMode === "free") {
+      return <span className="font-semibold text-emerald-700">Miễn phí (Freeship)</span>;
+    }
+    if (activeShippingMode === "fixed") {
+      return activeShippingFee === 0 ? (
+        <span className="font-semibold text-emerald-700">Miễn phí</span>
+      ) : (
+        <span className="font-semibold text-gray-900">
+          {activeShippingFee.toLocaleString("vi-VN")}đ
+        </span>
+      );
     }
     if (!enableShippingFee || freeShipOverride) {
       return <span className="font-semibold text-emerald-700">Miễn phí</span>;
@@ -637,11 +654,14 @@ export function QuickRegisterDrawer({
 
               {/* Single-select Package Radio Cards */}
               <div className="space-y-2">
-                {/* Option 0: Default single retail product */}
-                {(() => {
+                {/* Option 0: Default single retail product (configurable in Admin) */}
+                {allowRetail && (() => {
                   const isSingleActive = !selectedPkg;
-                  const singleShipText =
-                    !enableShippingFee || freeShipOverride ? "Freeship" : "Ship theo địa chỉ";
+                  const isRetailFree =
+                    retailShippingMode === "free" ||
+                    (retailShippingMode === "fixed" && retailShippingFee === 0) ||
+                    (retailShippingMode === "auto" && (!enableShippingFee || freeShipOverride));
+                  const isRetailFixed = retailShippingMode === "fixed" && retailShippingFee > 0;
                   return (
                     <div
                       role="button"
@@ -693,7 +713,7 @@ export function QuickRegisterDrawer({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-xs font-bold text-gray-900">
-                            Mua lẻ • {item.displayTitle}
+                            {retailDisplayLabel}
                           </span>
                           <span className="shrink-0 text-sm font-extrabold text-rose-600">
                             {(singleUnitPrice * (isSingleActive ? quantity : 1)).toLocaleString("vi-VN")}đ
@@ -702,12 +722,14 @@ export function QuickRegisterDrawer({
                         <div className="mt-1 flex items-center justify-between gap-2">
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              !enableShippingFee || freeShipOverride
+                              isRetailFree
                                 ? "bg-emerald-100 text-emerald-800"
-                                : "bg-gray-100 text-gray-700"
+                                : isRetailFixed
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-gray-100 text-gray-700"
                             }`}
                           >
-                            {singleShipText}
+                            {retailShipText}
                           </span>
                           {isSingleActive && (
                             <div
@@ -895,7 +917,7 @@ export function QuickRegisterDrawer({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold text-gray-900">
-                        {selectedPkg ? selectedPkg.label : `Mua lẻ (×${quantity}) • ${item.displayTitle}`}
+                        {selectedPkg ? selectedPkg.label : `${retailDisplayLabel} (×${quantity})`}
                       </div>
                       <div className="text-[11px] font-semibold text-emerald-800">
                         {(selectedPkg ? selectedPkg.packagePrice : subtotal).toLocaleString("vi-VN")}đ •{" "}

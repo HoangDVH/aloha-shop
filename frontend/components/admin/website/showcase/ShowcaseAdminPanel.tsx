@@ -44,6 +44,10 @@ type ShowcaseItem = {
   badgeText: string;
   verticalMediaUrl: string;
   ctaLabel: string;
+  allowRetail: boolean;
+  retailLabel: string;
+  retailShippingMode: "auto" | "free" | "fixed";
+  retailShippingFee: number;
   packages: ShowcasePackageOption[];
 };
 
@@ -109,6 +113,45 @@ const EMPTY_CONFIG: ShowcaseConfig = {
   defaultPromotionCode: "",
   items: [],
 };
+
+function normalizeShowcaseConfig(raw: ShowcaseConfig): ShowcaseConfig {
+  return {
+    pageTitle: raw.pageTitle || "Ưu đãi nổi bật",
+    promoBannerText: raw.promoBannerText || "",
+    promoEnabled: raw.promoEnabled !== false,
+    hideOutOfStock: Boolean(raw.hideOutOfStock),
+    enablePromotions: raw.enablePromotions !== false,
+    enableShippingFee: raw.enableShippingFee !== false,
+    freeShipOverride: Boolean(raw.freeShipOverride),
+    defaultPromotionCode: raw.defaultPromotionCode || "",
+    items: Array.isArray(raw.items)
+      ? raw.items.map((it) => ({
+          ...it,
+          allowRetail: it.allowRetail !== false,
+          retailLabel: it.retailLabel || "",
+          retailShippingMode:
+            it.retailShippingMode === "free" || it.retailShippingMode === "fixed"
+              ? it.retailShippingMode
+              : "auto",
+          retailShippingFee: Math.max(0, Number(it.retailShippingFee || 0)),
+          packages: Array.isArray(it.packages)
+            ? it.packages.map((p) => ({
+                id: p.id,
+                label: p.label || "",
+                productMa: p.productMa?.trim() || it.productMa,
+                quantity: Number(p.quantity || 1),
+                packagePrice: Number(p.packagePrice || 0),
+                shippingMode: p.shippingMode || "free",
+                shippingFee: Number(p.shippingFee || 0),
+                badgeText: p.badgeText || "",
+                giftNote: p.giftNote || "",
+                isDefault: Boolean(p.isDefault),
+              }))
+            : [],
+        }))
+      : [],
+  };
+}
 
 function normalizeProduct(p: CatalogProduct): ProductInfo {
   const img =
@@ -334,35 +377,7 @@ export function ShowcaseAdminPanel() {
         productDetails?: Record<string, ProductInfo>;
       }>("/api/shop/admin/showcase");
       if (res?.config) {
-        const next: ShowcaseConfig = {
-          pageTitle: res.config.pageTitle || "Ưu đãi nổi bật",
-          promoBannerText: res.config.promoBannerText || "",
-          promoEnabled: res.config.promoEnabled !== false,
-          hideOutOfStock: Boolean(res.config.hideOutOfStock),
-          enablePromotions: res.config.enablePromotions !== false,
-          enableShippingFee: res.config.enableShippingFee !== false,
-          freeShipOverride: Boolean(res.config.freeShipOverride),
-          defaultPromotionCode: res.config.defaultPromotionCode || "",
-          items: Array.isArray(res.config.items)
-            ? res.config.items.map((it) => ({
-                ...it,
-                packages: Array.isArray(it.packages)
-                  ? it.packages.map((p) => ({
-                      id: p.id,
-                      label: p.label || "",
-                      productMa: p.productMa?.trim() || it.productMa,
-                      quantity: Number(p.quantity || 1),
-                      packagePrice: Number(p.packagePrice || 0),
-                      shippingMode: p.shippingMode || "free",
-                      shippingFee: Number(p.shippingFee || 0),
-                      badgeText: p.badgeText || "",
-                      giftNote: p.giftNote || "",
-                      isDefault: Boolean(p.isDefault),
-                    }))
-                  : [],
-              }))
-            : [],
-        };
+        const next = normalizeShowcaseConfig(res.config);
         setConfig(next);
         setSavedSnapshot(JSON.stringify(next));
       }
@@ -460,6 +475,10 @@ export function ShowcaseAdminPanel() {
           badgeText: "",
           verticalMediaUrl: "",
           ctaLabel: "Mua ngay để được ưu đãi",
+          allowRetail: true,
+          retailLabel: "",
+          retailShippingMode: "auto",
+          retailShippingFee: 0,
           packages: [],
         },
       ],
@@ -570,35 +589,7 @@ export function ShowcaseAdminPanel() {
         setProductMap((prev) => ({ ...prev, ...res.productDetails }));
       }
       if (res?.config) {
-        const next: ShowcaseConfig = {
-          pageTitle: res.config.pageTitle || "Ưu đãi nổi bật",
-          promoBannerText: res.config.promoBannerText || "",
-          promoEnabled: res.config.promoEnabled !== false,
-          hideOutOfStock: Boolean(res.config.hideOutOfStock),
-          enablePromotions: res.config.enablePromotions !== false,
-          enableShippingFee: res.config.enableShippingFee !== false,
-          freeShipOverride: Boolean(res.config.freeShipOverride),
-          defaultPromotionCode: res.config.defaultPromotionCode || "",
-          items: Array.isArray(res.config.items)
-            ? res.config.items.map((it) => ({
-                ...it,
-                packages: Array.isArray(it.packages)
-                  ? it.packages.map((p) => ({
-                      id: p.id,
-                      label: p.label || "",
-                      productMa: p.productMa?.trim() || it.productMa,
-                      quantity: Number(p.quantity || 1),
-                      packagePrice: Number(p.packagePrice || 0),
-                      shippingMode: p.shippingMode || "free",
-                      shippingFee: Number(p.shippingFee || 0),
-                      badgeText: p.badgeText || "",
-                      giftNote: p.giftNote || "",
-                      isDefault: Boolean(p.isDefault),
-                    }))
-                  : [],
-              }))
-            : [],
-        };
+        const next = normalizeShowcaseConfig(res.config);
         setConfig(next);
         setSavedSnapshot(JSON.stringify(next));
       }
@@ -1146,13 +1137,124 @@ export function ShowcaseAdminPanel() {
                         </Button>
                       </div>
 
-                      {(editingItem.packages || []).length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 px-4 py-8 text-center text-xs text-gray-500">
-                          Chưa cài gói nào — popup sẽ hiển thị nút tăng/giảm số lượng &amp; mã giảm giá như bình thường.
+                      <div className="max-h-[54vh] space-y-3 overflow-y-auto pr-1">
+                        {/* Tùy chọn Mua lẻ (sản phẩm gốc) */}
+                        <div className="space-y-3 rounded-xl border border-amber-200/80 bg-amber-50/40 p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-bold text-gray-900">
+                                Tùy chọn Mua lẻ (sản phẩm gốc •{" "}
+                                {editingInfo
+                                  ? `${editingInfo.price.toLocaleString("vi-VN")}đ`
+                                  : editingItem.productMa}
+                                )
+                              </div>
+                              <div className="text-[11px] text-gray-500">
+                                {(editingItem.packages || []).length === 0
+                                  ? "Cần ít nhất 1 gói để ẩn Mua lẻ. Có thể chỉnh tên & phí ship riêng cho Mua lẻ."
+                                  : editingItem.allowRetail !== false
+                                    ? "Khách tự tăng/giảm số lượng & được áp thêm voucher."
+                                    : "Đã ẩn dòng Mua lẻ — khách chỉ chọn các gói bên dưới."}
+                              </div>
+                            </div>
+                            <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-gray-700">
+                              <Switch
+                                size="small"
+                                checked={
+                                  editingItem.allowRetail !== false ||
+                                  (editingItem.packages || []).length === 0
+                                }
+                                disabled={
+                                  (editingItem.packages || []).length === 0 &&
+                                  editingItem.allowRetail !== false
+                                }
+                                onChange={(v) => updateItem(editingIndex, { allowRetail: v })}
+                              />
+                              Cho phép mua lẻ
+                            </label>
+                          </div>
+
+                          {(editingItem.allowRetail !== false ||
+                            (editingItem.packages || []).length === 0) && (
+                            <div className="grid grid-cols-12 gap-3 border-t border-amber-200/60 pt-2.5">
+                              <div
+                                className={
+                                  editingItem.retailShippingMode === "fixed"
+                                    ? "col-span-12 sm:col-span-5"
+                                    : "col-span-12 sm:col-span-7"
+                                }
+                              >
+                                <label className="mb-1 block text-xs font-medium text-gray-700">
+                                  Tên hiển thị (tùy chọn)
+                                </label>
+                                <Input
+                                  value={editingItem.retailLabel}
+                                  onChange={(e) =>
+                                    updateItem(editingIndex, { retailLabel: e.target.value })
+                                  }
+                                  placeholder={`Để trống sẽ hiện: Mua lẻ • ${editingInfo?.ten || editingItem.productMa}`}
+                                />
+                              </div>
+
+                              <div
+                                className={
+                                  editingItem.retailShippingMode === "fixed"
+                                    ? "col-span-6 sm:col-span-4"
+                                    : "col-span-12 sm:col-span-5"
+                                }
+                              >
+                                <label className="mb-1 block text-xs font-medium text-gray-700">
+                                  Phí ship mua lẻ
+                                </label>
+                                <Select
+                                  style={{ width: "100%" }}
+                                  value={editingItem.retailShippingMode || "auto"}
+                                  onChange={(val) =>
+                                    updateItem(editingIndex, {
+                                      retailShippingMode: val,
+                                      retailShippingFee:
+                                        val === "fixed" ? editingItem.retailShippingFee || 30000 : 0,
+                                    })
+                                  }
+                                  options={[
+                                    { value: "auto", label: "Theo cài đặt chung (địa chỉ)" },
+                                    { value: "free", label: "Freeship (0đ)" },
+                                    { value: "fixed", label: "Phí cố định" },
+                                  ]}
+                                />
+                              </div>
+
+                              {editingItem.retailShippingMode === "fixed" && (
+                                <div className="col-span-6 sm:col-span-3">
+                                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                                    Tiền ship (VND)
+                                  </label>
+                                  <InputNumber
+                                    min={0}
+                                    step={1000}
+                                    style={{ width: "100%" }}
+                                    value={editingItem.retailShippingFee}
+                                    formatter={(val) =>
+                                      `${val ?? ""}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+                                    }
+                                    onChange={(v) =>
+                                      updateItem(editingIndex, {
+                                        retailShippingFee: Math.max(0, Number(v || 0)),
+                                      })
+                                    }
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      ) : (
-                        <div className="max-h-[54vh] space-y-3 overflow-y-auto pr-1">
-                          {editingItem.packages.map((pkg, pIdx) => {
+
+                        {(editingItem.packages || []).length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50/60 px-4 py-8 text-center text-xs text-gray-500">
+                            Chưa cài gói nào — popup sẽ hiển thị nút tăng/giảm số lượng &amp; mã giảm giá như bình thường.
+                          </div>
+                        ) : (
+                          editingItem.packages.map((pkg, pIdx) => {
                             const pkgSkuMa = (pkg.productMa || "").trim() || editingItem.productMa;
                             const skuWebPrice = productMap[pkgSkuMa]?.price || 0;
                             const webTotal = skuWebPrice * Math.max(1, pkg.quantity);
@@ -1394,9 +1496,9 @@ export function ShowcaseAdminPanel() {
                               )}
                             </div>
                             );
-                          })}
-                        </div>
-                      )}
+                          })
+                        )}
+                      </div>
                     </div>
                   ),
                 },

@@ -34,6 +34,10 @@ export const ShowcaseItemInputSchema = z.object({
       "URL media phải bắt đầu bằng /, http:// hoặc https://"
     ),
   ctaLabel: z.string().trim().max(40).optional().default("Mua ngay để được ưu đãi"),
+  allowRetail: z.boolean().optional().default(true),
+  retailLabel: z.string().trim().max(120).optional().default(""),
+  retailShippingMode: z.enum(["auto", "free", "fixed"]).optional().default("auto"),
+  retailShippingFee: z.number().min(0).max(50_000_000).optional().default(0),
   packages: z.array(ShowcasePackageOptionSchema).max(10).optional().default([]),
 });
 
