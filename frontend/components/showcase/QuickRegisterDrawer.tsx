@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Gift,
   Loader2,
@@ -18,6 +20,8 @@ import {
   Tag,
   Truck,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   fetchGhnDistricts,
@@ -101,6 +105,35 @@ type ShowcaseQuote = {
 
 const SINGLE_OPTION_ID = "__single__";
 
+type LightboxState = {
+  title: string;
+  priceText: string;
+  images: string[];
+  index: number;
+  packageId?: string;
+};
+
+function isVideoUrl(url?: string): boolean {
+  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(String(url || "").trim());
+}
+
+function collectLightboxImages(list?: string[], fallback?: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw?: string) => {
+    const s = String(raw || "").trim();
+    if (s && !isVideoUrl(s) && !seen.has(s)) {
+      seen.add(s);
+      out.push(s);
+    }
+  };
+  if (Array.isArray(list)) {
+    for (const src of list) push(src);
+  }
+  push(fallback);
+  return out;
+}
+
 function makeRequestId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
@@ -148,6 +181,9 @@ export function QuickRegisterDrawer({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [lightbox, setLightbox] = useState<LightboxState | null>(null);
+  const [lightboxZoomed, setLightboxZoomed] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
   const [successOrder, setSuccessOrder] = useState<{
     orderCode: string;
     subtotal: number;
@@ -179,6 +215,8 @@ export function QuickRegisterDrawer({
     setError("");
     setSuccessOrder(null);
     setQuote(null);
+    setLightbox(null);
+    setLightboxZoomed(false);
     setShowNoteInput(false);
     setShowPriceDetails(true);
     const initCode = preselectedPkg ? "" : String(defaultPromotionCode || "").trim().toUpperCase();
@@ -186,6 +224,38 @@ export function QuickRegisterDrawer({
     setAppliedPromoCode(initCode);
     setShowPromoInput(Boolean(initCode));
   }, [item, initialPackageId, defaultPromotionCode]);
+
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setLightbox(null);
+        setLightboxZoomed(false);
+      } else if (e.key === "ArrowLeft" && lightbox.images.length > 1) {
+        setLightboxZoomed(false);
+        setLightbox((prev) =>
+          prev
+            ? {
+                ...prev,
+                index: prev.index <= 0 ? prev.images.length - 1 : prev.index - 1,
+              }
+            : null
+        );
+      } else if (e.key === "ArrowRight" && lightbox.images.length > 1) {
+        setLightboxZoomed(false);
+        setLightbox((prev) =>
+          prev
+            ? {
+                ...prev,
+                index: prev.index >= prev.images.length - 1 ? 0 : prev.index + 1,
+              }
+            : null
+        );
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [lightbox]);
 
   useEffect(() => {
     if (!item || provinces.length > 0) return;
@@ -310,8 +380,84 @@ export function QuickRegisterDrawer({
   const shippingFeeCharged = quote ? quote.shippingFeeCharged : fallbackShip;
   const totalAmount = quote ? quote.total : fallbackSubtotal + fallbackShip;
 
-  const thumbUrl = item.imageUrl || item.verticalMediaUrl || "";
+  const thumbUrl =
+    item.imageUrl || (!isVideoUrl(item.verticalMediaUrl) ? item.verticalMediaUrl : "") || "";
   const activeThumbUrl = selectedPkg?.imageUrl || thumbUrl;
+  const retailImages = collectLightboxImages(item.images, thumbUrl);
+  const activeImages = selectedPkg
+    ? collectLightboxImages(selectedPkg.images, selectedPkg.imageUrl || thumbUrl)
+    : retailImages;
+
+  const openLightbox = (opts: Omit<LightboxState, "index"> & { index?: number }) => {
+    if (!opts.images.length) return;
+    setLightboxZoomed(false);
+    setLightbox({
+      title: opts.title,
+      priceText: opts.priceText,
+      images: opts.images,
+      index: Math.max(0, Math.min(opts.index || 0, opts.images.length - 1)),
+      packageId: opts.packageId,
+    });
+  };
+
+  const handleSelectFromLightbox = () => {
+    if (!lightbox?.packageId) {
+      setLightbox(null);
+      setLightboxZoomed(false);
+      return;
+    }
+    if (lightbox.packageId === SINGLE_OPTION_ID) {
+      setSelectedPackageId(SINGLE_OPTION_ID);
+      setQuantity(1);
+    } else {
+      const targetPkg = packages.find((p) => p.id === lightbox.packageId);
+      if (targetPkg) {
+        setSelectedPackageId(targetPkg.id);
+        setQuantity(targetPkg.quantity);
+      }
+    }
+    setLightbox(null);
+    setLightboxZoomed(false);
+  };
+
+  const renderZoomableThumb = (opts: {
+    src: string;
+    alt: string;
+    boxClassName: string;
+    iconClassName?: string;
+    onZoom: () => void;
+  }) => {
+    if (!opts.src) {
+      return (
+        <div
+          className={`flex shrink-0 items-center justify-center overflow-hidden border border-gray-200 bg-white ${opts.boxClassName}`}
+        >
+          <ShoppingBag className={opts.iconClassName || "h-4 w-4 text-gray-400"} />
+        </div>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          opts.onZoom();
+        }}
+        aria-label={`Phóng to ảnh ${opts.alt}`}
+        className={`group relative flex shrink-0 cursor-zoom-in items-center justify-center overflow-hidden border border-gray-200 bg-white transition hover:border-emerald-500 ${opts.boxClassName}`}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={opts.src}
+          alt={opts.alt}
+          className="h-full w-full object-cover transition group-hover:scale-105"
+        />
+        <span className="pointer-events-none absolute bottom-0.5 right-0.5 flex h-4 w-4 items-center justify-center rounded-md bg-black/60 text-white shadow-xs">
+          <ZoomIn className="h-2.5 w-2.5" />
+        </span>
+      </button>
+    );
+  };
   const selectedRetailCompare = selectedPkg
     ? (selectedPkg.catalogPrice || item.price) * selectedPkg.quantity
     : 0;
@@ -631,18 +777,18 @@ export function QuickRegisterDrawer({
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               {/* Compact Product Header */}
               <div className="mb-3 flex items-center gap-3 rounded-2xl bg-gray-50 p-2.5">
-                <div className="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white">
-                  {activeThumbUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={activeThumbUrl}
-                      alt={selectedPkg?.productName || item.displayTitle}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <ShoppingBag className="h-5 w-5 text-gray-400" />
-                  )}
-                </div>
+                {renderZoomableThumb({
+                  src: activeThumbUrl,
+                  alt: selectedPkg?.productName || item.displayTitle,
+                  boxClassName: "h-13 w-13 rounded-xl",
+                  iconClassName: "h-5 w-5 text-gray-400",
+                  onZoom: () =>
+                    openLightbox({
+                      title: selectedPkg ? selectedPkg.label : retailDisplayLabel,
+                      priceText: `${(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ`,
+                      images: activeImages,
+                    }),
+                })}
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-2 text-xs font-bold leading-snug text-gray-900">
                     {selectedPkg?.productName || item.displayTitle}
@@ -722,18 +868,18 @@ export function QuickRegisterDrawer({
                       >
                         {isSingleActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                       </span>
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white">
-                        {thumbUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={thumbUrl}
-                            alt={item.displayTitle}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <ShoppingBag className="h-4 w-4 text-gray-400" />
-                        )}
-                      </div>
+                      {renderZoomableThumb({
+                        src: thumbUrl,
+                        alt: retailDisplayLabel,
+                        boxClassName: "h-10 w-10 rounded-lg",
+                        onZoom: () =>
+                          openLightbox({
+                            title: retailDisplayLabel,
+                            priceText: `${(singleUnitPrice * (isSingleActive ? quantity : 1)).toLocaleString("vi-VN")}đ`,
+                            images: retailImages,
+                            packageId: SINGLE_OPTION_ID,
+                          }),
+                      })}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-xs font-bold text-gray-900">
@@ -791,6 +937,7 @@ export function QuickRegisterDrawer({
                 {packages.map((pkg) => {
                   const active = selectedPkg?.id === pkg.id;
                   const pkgThumb = pkg.imageUrl || thumbUrl;
+                  const pkgImages = collectLightboxImages(pkg.images, pkgThumb);
                   const shipTag = formatShowcaseShipLabel(pkg.shippingMode, pkg.shippingFee);
                   const retailCompare = (pkg.catalogPrice || item.price) * pkg.quantity;
                   const savings = retailCompare > pkg.packagePrice ? retailCompare - pkg.packagePrice : 0;
@@ -800,14 +947,22 @@ export function QuickRegisterDrawer({
                       : 0;
 
                   return (
-                    <button
+                    <div
                       key={pkg.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
                         setSelectedPackageId(pkg.id);
                         setQuantity(pkg.quantity);
                       }}
-                      className={`flex w-full items-start gap-2.5 rounded-2xl border p-2.5 text-left transition ${
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedPackageId(pkg.id);
+                          setQuantity(pkg.quantity);
+                        }
+                      }}
+                      className={`flex w-full cursor-pointer items-start gap-2.5 rounded-2xl border p-2.5 text-left transition ${
                         active
                           ? "border-emerald-600 bg-emerald-50/40 ring-2 ring-emerald-500/20"
                           : "border-gray-200 bg-white hover:border-emerald-300"
@@ -822,18 +977,18 @@ export function QuickRegisterDrawer({
                       >
                         {active && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                       </span>
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white">
-                        {pkgThumb ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={pkgThumb}
-                            alt={pkg.label}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <ShoppingBag className="h-4 w-4 text-gray-400" />
-                        )}
-                      </div>
+                      {renderZoomableThumb({
+                        src: pkgThumb,
+                        alt: pkg.label,
+                        boxClassName: "h-10 w-10 rounded-lg",
+                        onZoom: () =>
+                          openLightbox({
+                            title: pkg.productName ? `${pkg.label} • ${pkg.productName}` : pkg.label,
+                            priceText: `${pkg.packagePrice.toLocaleString("vi-VN")}đ`,
+                            images: pkgImages,
+                            packageId: pkg.id,
+                          }),
+                      })}
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs font-bold leading-snug text-gray-900">
@@ -880,7 +1035,7 @@ export function QuickRegisterDrawer({
                           </p>
                         )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -921,18 +1076,17 @@ export function QuickRegisterDrawer({
               {hasPackages ? (
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/50 px-3 py-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white">
-                      {activeThumbUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={activeThumbUrl}
-                          alt={selectedPkg?.productName || item.displayTitle}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <ShoppingBag className="h-4 w-4 text-gray-400" />
-                      )}
-                    </div>
+                    {renderZoomableThumb({
+                      src: activeThumbUrl,
+                      alt: selectedPkg?.productName || item.displayTitle,
+                      boxClassName: "h-9 w-9 rounded-lg",
+                      onZoom: () =>
+                        openLightbox({
+                          title: selectedPkg ? selectedPkg.label : retailDisplayLabel,
+                          priceText: `${(selectedPkg ? selectedPkg.packagePrice : subtotal).toLocaleString("vi-VN")}đ`,
+                          images: activeImages,
+                        }),
+                    })}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-xs font-bold text-gray-900">
                         {selectedPkg ? selectedPkg.label : `${retailDisplayLabel} (×${quantity})`}
@@ -954,18 +1108,17 @@ export function QuickRegisterDrawer({
               ) : (
                 <div className="flex items-center justify-between gap-2 rounded-2xl bg-emerald-50 px-3 py-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white">
-                      {thumbUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={thumbUrl}
-                          alt={item.displayTitle}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <ShoppingBag className="h-4 w-4 text-gray-400" />
-                      )}
-                    </div>
+                    {renderZoomableThumb({
+                      src: thumbUrl,
+                      alt: item.displayTitle,
+                      boxClassName: "h-11 w-11 rounded-xl",
+                      onZoom: () =>
+                        openLightbox({
+                          title: item.displayTitle,
+                          priceText: `${displayUnitPrice.toLocaleString("vi-VN")}đ`,
+                          images: retailImages,
+                        }),
+                    })}
                     <div>
                       <div className="text-[11px] text-gray-500">Đơn giá ưu đãi</div>
                       <div className="flex items-baseline gap-1.5">
@@ -1299,6 +1452,212 @@ export function QuickRegisterDrawer({
           </form>
         )}
       </div>
+
+      {/* Fullscreen Lightbox for Mobile / Desktop Image Preview */}
+      {lightbox && (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col bg-black/95 text-white"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            setLightbox(null);
+            setLightboxZoomed(false);
+          }}
+        >
+          {/* Top Bar */}
+          <div
+            className="flex shrink-0 items-center justify-between px-4 py-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">
+              {lightbox.index + 1} / {lightbox.images.length}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setLightboxZoomed((z) => !z)}
+                aria-label={lightboxZoomed ? "Thu nhỏ ảnh" : "Phóng to ảnh"}
+                className="inline-flex h-9 items-center gap-1 rounded-full bg-white/15 px-3 text-xs font-semibold text-white hover:bg-white/25"
+              >
+                {lightboxZoomed ? (
+                  <>
+                    <ZoomOut className="h-4 w-4" />
+                    <span>1×</span>
+                  </>
+                ) : (
+                  <>
+                    <ZoomIn className="h-4 w-4" />
+                    <span>2×</span>
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLightbox(null);
+                  setLightboxZoomed(false);
+                }}
+                aria-label="Đóng xem ảnh"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Main Image Stage with Swipe Support */}
+          <div
+            className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto px-3"
+            onTouchStart={(e) => {
+              touchStartXRef.current = e.touches[0]?.clientX ?? null;
+            }}
+            onTouchEnd={(e) => {
+              if (lightboxZoomed || lightbox.images.length <= 1) return;
+              const startX = touchStartXRef.current;
+              const endX = e.changedTouches[0]?.clientX;
+              touchStartXRef.current = null;
+              if (startX == null || endX == null) return;
+              const dx = endX - startX;
+              if (Math.abs(dx) < 40) return;
+              setLightbox((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      index:
+                        dx > 0
+                          ? prev.index <= 0
+                            ? prev.images.length - 1
+                            : prev.index - 1
+                          : prev.index >= prev.images.length - 1
+                            ? 0
+                            : prev.index + 1,
+                    }
+                  : null
+              );
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightbox.images[lightbox.index]}
+              alt={`${lightbox.title} - ảnh ${lightbox.index + 1}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setLightboxZoomed((z) => !z);
+              }}
+              className={`max-h-[68dvh] max-w-full rounded-xl object-contain transition-transform duration-200 select-none ${
+                lightboxZoomed ? "scale-150 cursor-zoom-out" : "cursor-zoom-in"
+              }`}
+            />
+
+            {lightbox.images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxZoomed(false);
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index:
+                              prev.index <= 0 ? prev.images.length - 1 : prev.index - 1,
+                          }
+                        : null
+                    );
+                  }}
+                  aria-label="Ảnh trước"
+                  className="absolute left-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                >
+                  <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setLightboxZoomed(false);
+                    setLightbox((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            index:
+                              prev.index >= prev.images.length - 1 ? 0 : prev.index + 1,
+                          }
+                        : null
+                    );
+                  }}
+                  aria-label="Ảnh tiếp theo"
+                  className="absolute right-3 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80"
+                >
+                  <ChevronRight className="h-5 w-5" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Thumbnail Strip */}
+          {lightbox.images.length > 1 && (
+            <div
+              className="flex shrink-0 justify-center gap-2 overflow-x-auto px-4 py-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {lightbox.images.map((src, i) => (
+                <button
+                  key={`${src}-${i}`}
+                  type="button"
+                  onClick={() => {
+                    setLightboxZoomed(false);
+                    setLightbox((prev) => (prev ? { ...prev, index: i } : null));
+                  }}
+                  className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 transition ${
+                    i === lightbox.index
+                      ? "border-emerald-400 opacity-100"
+                      : "border-transparent opacity-55 hover:opacity-90"
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={src}
+                    alt={`${lightbox.title} - thu nhỏ ${i + 1}`}
+                    className="h-full w-full object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Bottom Bar with Quick Select */}
+          <div
+            className="flex shrink-0 items-center justify-between gap-3 border-t border-white/10 bg-black/80 px-4 py-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-xs font-bold text-white">{lightbox.title}</div>
+              <div className="text-sm font-extrabold text-amber-400">{lightbox.priceText}</div>
+            </div>
+            {lightbox.packageId ? (
+              <button
+                type="button"
+                onClick={handleSelectFromLightbox}
+                className="shrink-0 rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-emerald-500"
+              >
+                Chọn gói này
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setLightbox(null);
+                  setLightboxZoomed(false);
+                }}
+                className="shrink-0 rounded-full bg-white/15 px-4 py-2 text-xs font-bold text-white hover:bg-white/25"
+              >
+                Đóng
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
