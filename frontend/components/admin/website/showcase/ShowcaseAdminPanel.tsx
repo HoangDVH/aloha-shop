@@ -155,6 +155,154 @@ function ProductThumb({ src, alt, size = 48 }: { src?: string; alt: string; size
   );
 }
 
+function PackageProductPicker({
+  value,
+  fallbackMa,
+  productMap,
+  onSelect,
+}: {
+  value: string;
+  fallbackMa: string;
+  productMap: Record<string, ProductInfo>;
+  onSelect: (prod: ProductInfo) => void;
+}) {
+  const effectiveMa = (value || "").trim() || fallbackMa;
+  const currentInfo = productMap[effectiveMa];
+  const [query, setQuery] = useState(effectiveMa);
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [results, setResults] = useState<ProductInfo[]>([]);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setQuery(effectiveMa);
+  }, [effectiveMa]);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery(effectiveMa);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [effectiveMa]);
+
+  useEffect(() => {
+    if (!open) return;
+    const term = query.trim();
+    if (!term) {
+      setResults([]);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams({
+        page: "1",
+        limit: "10",
+        visible: "1",
+        q: term,
+      });
+      adminFetch<{ items?: CatalogProduct[] }>(`/api/shop/admin/products?${params}`)
+        .then((res) => {
+          if (cancelled) return;
+          setResults(Array.isArray(res?.items) ? res.items.map(normalizeProduct) : []);
+        })
+        .catch(() => {
+          if (!cancelled) setResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, open]);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="flex items-center gap-2">
+        <ProductThumb src={currentInfo?.anh} alt={currentInfo?.ten || effectiveMa} size={32} />
+        <Input
+          value={query}
+          onFocus={() => {
+            setOpen(true);
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          placeholder="Tìm mã hoặc tên SP..."
+          suffix={
+            loading ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2D5A27]" />
+            ) : (
+              <Search className="h-3.5 w-3.5 text-gray-400" />
+            )
+          }
+        />
+      </div>
+      {currentInfo && (
+        <div className="mt-1 truncate text-[11px] text-gray-500">
+          {currentInfo.ten} •{" "}
+          <strong className="text-rose-600">{currentInfo.price.toLocaleString("vi-VN")}đ</strong>
+        </div>
+      )}
+
+      {open && query.trim() && (
+        <div className="absolute left-0 right-0 top-[38px] z-40 max-h-60 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl">
+          {loading && results.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 py-4 text-xs text-gray-500">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2D5A27]" />
+              Đang tìm mã sản phẩm...
+            </div>
+          ) : results.length === 0 ? (
+            <div className="py-4 text-center text-xs text-gray-500">
+              Không tìm thấy sản phẩm khớp “{query.trim()}”
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {results.map((prod) => (
+                <li key={prod.ma}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelect(prod);
+                      setQuery(prod.ma);
+                      setOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition hover:bg-emerald-50/60"
+                  >
+                    <ProductThumb src={prod.anh} alt={prod.ten} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-gray-900">{prod.ten}</div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-500">
+                        <span className="font-mono text-gray-700">{prod.ma}</span>
+                        <span>•</span>
+                        <span className="font-semibold text-rose-600">
+                          {prod.price.toLocaleString("vi-VN")}đ
+                        </span>
+                        <span>•</span>
+                        <span>Tồn: {prod.ton}</span>
+                      </div>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ShowcaseAdminPanel() {
   const [config, setConfig] = useState<ShowcaseConfig>(EMPTY_CONFIG);
   const [savedSnapshot, setSavedSnapshot] = useState<string>(JSON.stringify(EMPTY_CONFIG));
@@ -409,13 +557,18 @@ export function ShowcaseAdminPanel() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await adminFetch<{ ok: boolean; config: ShowcaseConfig }>(
-        "/api/shop/admin/showcase",
-        {
-          method: "PUT",
-          body: JSON.stringify(config),
-        }
-      );
+      const res = await adminFetch<{
+        ok: boolean;
+        config: ShowcaseConfig;
+        productDetails?: Record<string, ProductInfo>;
+        autoAddedMas?: string[];
+      }>("/api/shop/admin/showcase", {
+        method: "PUT",
+        body: JSON.stringify(config),
+      });
+      if (res?.productDetails && typeof res.productDetails === "object") {
+        setProductMap((prev) => ({ ...prev, ...res.productDetails }));
+      }
       if (res?.config) {
         const next: ShowcaseConfig = {
           pageTitle: res.config.pageTitle || "Ưu đãi nổi bật",
@@ -449,7 +602,13 @@ export function ShowcaseAdminPanel() {
         setConfig(next);
         setSavedSnapshot(JSON.stringify(next));
       }
-      toast.success("Đã lưu cấu hình trang 1 sản phẩm");
+      if (Array.isArray(res?.autoAddedMas) && res.autoAddedMas.length > 0) {
+        toast.success(
+          `Đã lưu cấu hình & tự tạo link riêng cho: ${res.autoAddedMas.join(", ")}`
+        );
+      } else {
+        toast.success("Đã lưu cấu hình trang 1 sản phẩm");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Lưu cấu hình thất bại");
     } finally {
@@ -993,7 +1152,11 @@ export function ShowcaseAdminPanel() {
                         </div>
                       ) : (
                         <div className="max-h-[54vh] space-y-3 overflow-y-auto pr-1">
-                          {editingItem.packages.map((pkg, pIdx) => (
+                          {editingItem.packages.map((pkg, pIdx) => {
+                            const pkgSkuMa = (pkg.productMa || "").trim() || editingItem.productMa;
+                            const skuWebPrice = productMap[pkgSkuMa]?.price || 0;
+                            const webTotal = skuWebPrice * Math.max(1, pkg.quantity);
+                            return (
                             <div
                               key={pkg.id}
                               className="space-y-3 rounded-xl border border-gray-200 bg-white p-3.5 shadow-2xs"
@@ -1039,6 +1202,28 @@ export function ShowcaseAdminPanel() {
                               </div>
 
                               <div className="grid grid-cols-12 gap-3">
+                                <div className="col-span-12 sm:col-span-6">
+                                  <label className="mb-1 block text-xs font-medium text-gray-700">
+                                    Mã SP trừ kho (tìm chọn từ kho)
+                                  </label>
+                                  <PackageProductPicker
+                                    value={pkg.productMa}
+                                    fallbackMa={editingItem.productMa}
+                                    productMap={productMap}
+                                    onSelect={(prod) => {
+                                      setProductMap((prev) => ({ ...prev, [prod.ma]: prod }));
+                                      const currentMa = (pkg.productMa || "").trim() || editingItem.productMa;
+                                      const switchedSku = prod.ma !== currentMa;
+                                      updatePackage(editingIndex, pkg.id, {
+                                        productMa: prod.ma,
+                                        ...(switchedSku
+                                          ? { packagePrice: prod.price * Math.max(1, pkg.quantity) }
+                                          : {}),
+                                      });
+                                    }}
+                                  />
+                                </div>
+
                                 <div className="col-span-6 sm:col-span-2">
                                   <label className="mb-1 block text-xs font-medium text-gray-700">
                                     SL trừ kho
@@ -1048,15 +1233,19 @@ export function ShowcaseAdminPanel() {
                                     max={100}
                                     style={{ width: "100%" }}
                                     value={pkg.quantity}
-                                    onChange={(v) =>
+                                    onChange={(v) => {
+                                      const nextQty = Math.max(1, Number(v || 1));
                                       updatePackage(editingIndex, pkg.id, {
-                                        quantity: Math.max(1, Number(v || 1)),
-                                      })
-                                    }
+                                        quantity: nextQty,
+                                        ...(skuWebPrice > 0
+                                          ? { packagePrice: skuWebPrice * nextQty }
+                                          : {}),
+                                      });
+                                    }}
                                   />
                                 </div>
 
-                                <div className="col-span-6 sm:col-span-3">
+                                <div className="col-span-6 sm:col-span-4">
                                   <label className="mb-1 block text-xs font-medium text-gray-700">
                                     Giá gói (VND)
                                   </label>
@@ -1074,9 +1263,38 @@ export function ShowcaseAdminPanel() {
                                       })
                                     }
                                   />
+                                  {skuWebPrice > 0 && (
+                                    <div className="mt-1 flex items-center justify-between gap-1 text-[11px] text-gray-500">
+                                      <span>
+                                        Giá web × {pkg.quantity} ={" "}
+                                        {webTotal.toLocaleString("vi-VN")}đ
+                                      </span>
+                                      {pkg.packagePrice !== webTotal && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updatePackage(editingIndex, pkg.id, {
+                                              packagePrice: webTotal,
+                                            })
+                                          }
+                                          className="font-semibold text-[#2D5A27] hover:underline"
+                                        >
+                                          Đặt lại giá web
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
                                 </div>
+                              </div>
 
-                                <div className="col-span-6 sm:col-span-4">
+                              <div className="grid grid-cols-12 gap-3">
+                                <div
+                                  className={
+                                    pkg.shippingMode === "fixed"
+                                      ? "col-span-6 sm:col-span-4"
+                                      : "col-span-12 sm:col-span-4"
+                                  }
+                                >
                                   <label className="mb-1 block text-xs font-medium text-gray-700">
                                     Phí ship của gói
                                   </label>
@@ -1097,68 +1315,33 @@ export function ShowcaseAdminPanel() {
                                   />
                                 </div>
 
-                                <div className="col-span-6 sm:col-span-3">
-                                  {pkg.shippingMode === "fixed" ? (
-                                    <>
-                                      <label className="mb-1 block text-xs font-medium text-gray-700">
-                                        Tiền ship (VND)
-                                      </label>
-                                      <InputNumber
-                                        min={0}
-                                        step={1000}
-                                        style={{ width: "100%" }}
-                                        value={pkg.shippingFee}
-                                        formatter={(val) =>
-                                          `${val ?? ""}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
-                                        }
-                                        onChange={(v) =>
-                                          updatePackage(editingIndex, pkg.id, {
-                                            shippingFee: Math.max(0, Number(v || 0)),
-                                          })
-                                        }
-                                      />
-                                    </>
-                                  ) : (
-                                    <>
-                                      <label className="mb-1 block text-xs font-medium text-gray-700">
-                                        Mã SP trừ kho
-                                      </label>
-                                      <Input
-                                        value={pkg.productMa}
-                                        onChange={(e) =>
-                                          updatePackage(editingIndex, pkg.id, {
-                                            productMa: e.target.value,
-                                          })
-                                        }
-                                        placeholder={editingItem.productMa}
-                                      />
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="grid grid-cols-12 gap-3">
                                 {pkg.shippingMode === "fixed" && (
-                                  <div className="col-span-12 sm:col-span-4">
+                                  <div className="col-span-6 sm:col-span-3">
                                     <label className="mb-1 block text-xs font-medium text-gray-700">
-                                      Mã SP trừ kho
+                                      Tiền ship (VND)
                                     </label>
-                                    <Input
-                                      value={pkg.productMa}
-                                      onChange={(e) =>
+                                    <InputNumber
+                                      min={0}
+                                      step={1000}
+                                      style={{ width: "100%" }}
+                                      value={pkg.shippingFee}
+                                      formatter={(val) =>
+                                        `${val ?? ""}`.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+                                      }
+                                      onChange={(v) =>
                                         updatePackage(editingIndex, pkg.id, {
-                                          productMa: e.target.value,
+                                          shippingFee: Math.max(0, Number(v || 0)),
                                         })
                                       }
-                                      placeholder={editingItem.productMa}
                                     />
                                   </div>
                                 )}
+
                                 <div
                                   className={
                                     pkg.shippingMode === "fixed"
-                                      ? "col-span-12 sm:col-span-4"
-                                      : "col-span-12 sm:col-span-6"
+                                      ? "col-span-12 sm:col-span-5"
+                                      : "col-span-12 sm:col-span-4"
                                   }
                                 >
                                   <label className="mb-1 block text-xs font-medium text-gray-700">
@@ -1174,13 +1357,27 @@ export function ShowcaseAdminPanel() {
                                     placeholder="VD: Tặng phân bón"
                                   />
                                 </div>
-                                <div
-                                  className={
-                                    pkg.shippingMode === "fixed"
-                                      ? "col-span-12 sm:col-span-4"
-                                      : "col-span-12 sm:col-span-6"
-                                  }
-                                >
+
+                                {pkg.shippingMode !== "fixed" && (
+                                  <div className="col-span-12 sm:col-span-4">
+                                    <label className="mb-1 block text-xs font-medium text-gray-700">
+                                      Nhãn nổi bật (tùy chọn)
+                                    </label>
+                                    <Input
+                                      value={pkg.badgeText}
+                                      onChange={(e) =>
+                                        updatePackage(editingIndex, pkg.id, {
+                                          badgeText: e.target.value,
+                                        })
+                                      }
+                                      placeholder="VD: Phổ biến nhất"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+
+                              {pkg.shippingMode === "fixed" && (
+                                <div>
                                   <label className="mb-1 block text-xs font-medium text-gray-700">
                                     Nhãn nổi bật (tùy chọn)
                                   </label>
@@ -1194,9 +1391,10 @@ export function ShowcaseAdminPanel() {
                                     placeholder="VD: Phổ biến nhất"
                                   />
                                 </div>
-                              </div>
+                              )}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
                     </div>

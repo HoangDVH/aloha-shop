@@ -1,26 +1,32 @@
 "use client";
 
+import Link from "next/link";
+import { useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
   Gift,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Truck,
+  X,
 } from "lucide-react";
-import type { PublicShowcaseItem } from "./types";
+import type { PublicShowcaseItem, ShowcasePackageOption } from "./types";
 
 type ShowcaseSlideProps = {
   item: PublicShowcaseItem;
   index: number;
-  onOpenRegister: (item: PublicShowcaseItem) => void;
+  onOpenRegister: (item: PublicShowcaseItem, packageId?: string) => void;
 };
 
 function renderBetweenBlock(
   idx: number,
   item: PublicShowcaseItem,
-  onOpenRegister: (item: PublicShowcaseItem) => void
+  onOpenRegister: (item: PublicShowcaseItem, packageId?: string) => void
 ) {
   if (idx === 0) {
     return (
@@ -130,6 +136,9 @@ function renderBetweenBlock(
 }
 
 export function ShowcaseSlide({ item, index, onOpenRegister }: ShowcaseSlideProps) {
+  const [previewPkg, setPreviewPkg] = useState<ShowcasePackageOption | null>(null);
+  const [previewImgIdx, setPreviewImgIdx] = useState(0);
+
   const gallery =
     Array.isArray(item.images) && item.images.length > 0
       ? item.images
@@ -204,6 +213,289 @@ export function ShowcaseSlide({ item, index, onOpenRegister }: ShowcaseSlideProp
           <ShoppingBag className="h-12 w-12" />
         </div>
       )}
+
+      {/* Visual preview of configured packages / extra SKU options */}
+      {Array.isArray(item.packages) && item.packages.length > 0 && (
+        <div className="border-t border-stone-100 bg-[#FAF8F5] px-4 py-4">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wide text-emerald-900">
+              Các gói &amp; mẫu sản phẩm ưu đãi
+            </span>
+            <span className="text-[11px] font-medium text-emerald-700">Chạm để chọn mua</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            {item.packages.map((pkg) => {
+              const pkgMa = (pkg.productMa || "").trim() || item.productMa;
+              const isOtherSku = pkgMa.toLowerCase() !== item.productMa.trim().toLowerCase();
+              const pkgImg = pkg.imageUrl || item.imageUrl || item.verticalMediaUrl;
+              const shipLabel =
+                pkg.shippingMode === "free"
+                  ? "Freeship"
+                  : pkg.shippingMode === "fixed"
+                    ? Number(pkg.shippingFee || 0) === 0
+                      ? "Freeship"
+                      : `Hỗ trợ ship ${Number(pkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
+                    : "Ship theo địa chỉ";
+              const retailCompare = (pkg.catalogPrice || item.price) * pkg.quantity;
+              const savings = retailCompare > pkg.packagePrice ? retailCompare - pkg.packagePrice : 0;
+              const discountPercent =
+                savings > 0 && retailCompare > 0
+                  ? Math.round((savings / retailCompare) * 100)
+                  : 0;
+              return (
+                <button
+                  key={pkg.id}
+                  type="button"
+                  onClick={() => {
+                    if (isOtherSku) {
+                      setPreviewImgIdx(0);
+                      setPreviewPkg(pkg);
+                    } else {
+                      onOpenRegister(item, pkg.id);
+                    }
+                  }}
+                  className="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white text-left shadow-xs transition active:scale-[0.98]"
+                >
+                  <div className="relative aspect-square w-full bg-stone-100">
+                    {pkgImg ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={pkgImg}
+                        alt={pkg.label}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-stone-300">
+                        <ShoppingBag className="h-8 w-8" />
+                      </div>
+                    )}
+                    {pkg.badgeText && (
+                      <span className="absolute left-2 top-2 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                        {pkg.badgeText}
+                      </span>
+                    )}
+                    {discountPercent > 0 && (
+                      <span className="absolute right-2 top-2 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-extrabold text-white shadow-xs">
+                        -{discountPercent}%
+                      </span>
+                    )}
+                    {isOtherSku && (
+                      <span className="absolute bottom-2 right-2 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+                        Xem ảnh
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-1 flex-col justify-between p-2.5">
+                    <div className="line-clamp-2 text-xs font-bold leading-snug text-gray-900">
+                      {pkg.label}
+                    </div>
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="text-sm font-extrabold text-rose-600">
+                          {pkg.packagePrice.toLocaleString("vi-VN")}đ
+                        </span>
+                        {savings > 0 && (
+                          <span className="text-[11px] text-gray-400 line-through">
+                            {retailCompare.toLocaleString("vi-VN")}đ
+                          </span>
+                        )}
+                      </div>
+                      <span className="inline-block rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        {shipLabel}
+                      </span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Quick View Gallery Modal/Sheet for external SKUs inside packages */}
+      {previewPkg && (() => {
+        const previewMa = (previewPkg.productMa || "").trim() || item.productMa;
+        const previewImages =
+          Array.isArray(previewPkg.images) && previewPkg.images.length > 0
+            ? previewPkg.images
+            : previewPkg.imageUrl
+              ? [previewPkg.imageUrl]
+              : item.imageUrl
+                ? [item.imageUrl]
+                : [];
+        const previewCompare = (previewPkg.catalogPrice || item.price) * previewPkg.quantity;
+        const previewSavings =
+          previewCompare > previewPkg.packagePrice ? previewCompare - previewPkg.packagePrice : 0;
+        const previewDiscount =
+          previewSavings > 0 && previewCompare > 0
+            ? Math.round((previewSavings / previewCompare) * 100)
+            : 0;
+        const previewShip =
+          previewPkg.shippingMode === "free"
+            ? "Freeship"
+            : previewPkg.shippingMode === "fixed"
+              ? Number(previewPkg.shippingFee || 0) === 0
+                ? "Freeship"
+                : `Hỗ trợ ship ${Number(previewPkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
+              : "Ship theo địa chỉ";
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-xs sm:items-center sm:p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <div className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl bg-white text-gray-900 shadow-2xl sm:rounded-3xl">
+              <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-gray-300 sm:hidden" />
+
+              {/* Sticky Quick View Header */}
+              <div className="flex shrink-0 items-start justify-between gap-2 border-b border-gray-100 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">
+                      Xem nhanh mẫu sản phẩm
+                    </span>
+                    <Link
+                      href={`/xem-nhanh/${encodeURIComponent(previewMa)}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      Xem trang riêng
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </div>
+                  <h4 className="mt-1 text-sm font-extrabold leading-snug text-gray-900">
+                    {previewPkg.productName || previewPkg.label}
+                  </h4>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="text-base font-extrabold text-rose-600">
+                      {previewPkg.packagePrice.toLocaleString("vi-VN")}đ
+                    </span>
+                    {previewSavings > 0 && (
+                      <span className="text-xs text-gray-400 line-through">
+                        {previewCompare.toLocaleString("vi-VN")}đ
+                      </span>
+                    )}
+                    {previewDiscount > 0 && (
+                      <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        -{previewDiscount}%
+                      </span>
+                    )}
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                      {previewShip}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewPkg(null)}
+                  aria-label="Đóng"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {/* Interactive Quick View Gallery (Arrows + Counter + Thumbnail Strip) */}
+              <div className="min-h-0 flex-1 overflow-y-auto bg-stone-50 p-3">
+                {previewImages.length > 0 ? (
+                  <>
+                    <div className="relative overflow-hidden rounded-2xl border border-stone-200 bg-white">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={previewImages[Math.min(previewImgIdx, previewImages.length - 1)]}
+                        alt={`${previewPkg.productName || previewPkg.label} - ảnh ${previewImgIdx + 1}`}
+                        className="block max-h-[46dvh] w-full object-contain"
+                      />
+
+                      {previewImages.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewImgIdx((i) =>
+                                i <= 0 ? previewImages.length - 1 : i - 1
+                              )
+                            }
+                            aria-label="Ảnh trước"
+                            className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow-md transition hover:bg-black/75"
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewImgIdx((i) =>
+                                i >= previewImages.length - 1 ? 0 : i + 1
+                              )
+                            }
+                            aria-label="Ảnh tiếp theo"
+                            className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow-md transition hover:bg-black/75"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                          <span className="absolute bottom-2 right-2 rounded-full bg-black/65 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                            {Math.min(previewImgIdx + 1, previewImages.length)} / {previewImages.length}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {previewImages.length > 1 && (
+                      <div className="flex gap-2 overflow-x-auto pt-2.5">
+                        {previewImages.map((src, i) => {
+                          const active = i === Math.min(previewImgIdx, previewImages.length - 1);
+                          return (
+                            <button
+                              key={`${previewMa}-thumb-${i}`}
+                              type="button"
+                              onClick={() => setPreviewImgIdx(i)}
+                              className={`h-14 w-14 shrink-0 overflow-hidden rounded-xl border bg-white transition ${
+                                active
+                                  ? "border-emerald-700 ring-2 ring-emerald-600/30"
+                                  : "border-stone-200 opacity-75 hover:opacity-100"
+                              }`}
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={src}
+                                alt={`Ảnh ${i + 1}`}
+                                className="h-full w-full object-cover"
+                              />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex h-48 items-center justify-center rounded-2xl bg-white text-gray-400">
+                    <ShoppingBag className="h-10 w-10" />
+                  </div>
+                )}
+              </div>
+
+              {/* Sticky Quick View Footer */}
+              <div className="shrink-0 border-t border-gray-200 bg-white px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetPkgId = previewPkg.id;
+                    setPreviewPkg(null);
+                    onOpenRegister(item, targetPkgId);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-emerald-700 to-green-600 py-3.5 text-sm font-bold text-white shadow-lg transition active:scale-[0.99]"
+                >
+                  <span>
+                    Chọn mua mẫu này • {previewPkg.packagePrice.toLocaleString("vi-VN")}đ
+                  </span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </article>
   );
 }

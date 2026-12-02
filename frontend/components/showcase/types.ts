@@ -9,6 +9,10 @@ export type ShowcasePackageOption = {
   badgeText?: string;
   giftNote?: string;
   isDefault?: boolean;
+  imageUrl?: string;
+  images?: string[];
+  catalogPrice?: number;
+  productName?: string;
 };
 
 export type PublicShowcaseItem = {

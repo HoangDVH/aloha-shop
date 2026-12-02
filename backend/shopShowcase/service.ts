@@ -54,6 +54,13 @@ export type ShowcaseConfigDoc = {
   updatedBy?: string;
 };
 
+export type PublicShowcasePackageOption = ShowcasePackageOption & {
+  imageUrl?: string;
+  images?: string[];
+  catalogPrice?: number;
+  productName?: string;
+};
+
 export type PublicShowcaseItem = {
   productMa: string;
   productName: string;
@@ -69,7 +76,7 @@ export type PublicShowcaseItem = {
   verticalMediaUrl: string;
   unit: string;
   sortOrder: number;
-  packages: ShowcasePackageOption[];
+  packages: PublicShowcasePackageOption[];
 };
 
 export type PublicShowcasePayload = {
@@ -252,7 +259,16 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
       };
     }
 
-    const codes = Array.from(new Set(activeItems.map((i) => i.productMa)));
+    const codes = Array.from(
+      new Set(
+        activeItems.flatMap((i) => [
+          i.productMa,
+          ...(Array.isArray(i.packages)
+            ? i.packages.map((p) => String(p.productMa || "").trim()).filter(Boolean)
+            : []),
+        ])
+      )
+    );
     const products = await shopDb
       .collection(PRODUCTS_COL)
       .find(
@@ -315,7 +331,21 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
         verticalMediaUrl: item.verticalMediaUrl?.trim() || imageUrl,
         unit: String(prod.donViTinh || "").trim(),
         sortOrder: item.sortOrder,
-        packages: Array.isArray(item.packages) ? item.packages : [],
+        packages: (Array.isArray(item.packages) ? item.packages : []).map((pkg) => {
+          const pkgMa = String(pkg.productMa || "").trim() || item.productMa;
+          const pkgProd = byMa.get(pkgMa);
+          const pkgImage = pkgProd ? resolveImage(pkgProd) || imageUrl : imageUrl;
+          const pkgImages = pkgProd ? resolveAllImages(pkgProd) : images;
+          const pkgPrice = pkgProd ? resolvePrice(pkgProd) || price : price;
+          const pkgName = pkgProd ? String(pkgProd.ten || pkgMa).trim() : productName;
+          return {
+            ...pkg,
+            imageUrl: pkgImage,
+            images: pkgImages.length > 0 ? pkgImages : pkgImage ? [pkgImage] : [],
+            catalogPrice: pkgPrice,
+            productName: pkgName,
+          };
+        }),
       });
     }
 
@@ -339,7 +369,77 @@ export async function getPublicShowcaseProduct(
 ): Promise<(Omit<PublicShowcasePayload, "items"> & { item: PublicShowcaseItem }) | null> {
   const payload = await getPublicShowcase(shopDb);
   const needle = productMa.trim().toLowerCase();
-  const item = payload.items.find((i) => i.productMa.toLowerCase() === needle);
+  let item = payload.items.find((i) => i.productMa.toLowerCase() === needle) || null;
+
+  // Also resolve SKUs referenced inside any active showcase item's packages (even before re-saving in Admin)
+  if (!item) {
+    let matchedPkgMa = "";
+    for (const parent of payload.items) {
+      for (const pkg of parent.packages || []) {
+        const pkgMa = String(pkg.productMa || "").trim();
+        if (pkgMa && pkgMa.toLowerCase() === needle) {
+          matchedPkgMa = pkgMa;
+          break;
+        }
+      }
+      if (matchedPkgMa) break;
+    }
+
+    if (matchedPkgMa) {
+      const prod = await shopDb.collection(PRODUCTS_COL).findOne(
+        { ma: matchedPkgMa },
+        {
+          projection: {
+            _id: 0,
+            ma: 1,
+            ten: 1,
+            giaWeb: 1,
+            giaBan: 1,
+            giaChung: 1,
+            basePrice: 1,
+            giaGoc: 1,
+            giaNiemYet: 1,
+            compareAtPrice: 1,
+            ton: 1,
+            onHand: 1,
+            kvTon: 1,
+            anh: 1,
+            images: 1,
+            donViTinh: 1,
+            moTaNgan: 1,
+            ngungKinhDoanh: 1,
+          },
+        }
+      );
+      if (prod && prod.ngungKinhDoanh !== true) {
+        const rec = prod as Record<string, unknown>;
+        const price = resolvePrice(rec);
+        const originalPrice = resolveOriginalPrice(rec, price);
+        const stock = resolveStock(rec);
+        const productName = String(rec.ten || matchedPkgMa).trim();
+        const imageUrl = resolveImage(rec);
+        const images = resolveAllImages(rec);
+        item = {
+          productMa: String(rec.ma || matchedPkgMa).trim(),
+          productName,
+          displayTitle: productName,
+          subtitle: String(rec.moTaNgan || "").trim(),
+          badgeText: "",
+          ctaLabel: DEFAULT_SHOWCASE_CTA_LABEL,
+          price,
+          originalPrice,
+          stock,
+          imageUrl,
+          images,
+          verticalMediaUrl: imageUrl,
+          unit: String(rec.donViTinh || "").trim(),
+          sortOrder: 0,
+          packages: [],
+        };
+      }
+    }
+  }
+
   if (!item) return null;
   return {
     pageTitle: item.displayTitle || payload.pageTitle,
@@ -357,7 +457,10 @@ export async function updateShowcaseConfig(
   shopDb: Db,
   payload: ShowcaseConfigUpdate,
   updatedBy: string
-): Promise<{ ok: true; config: ShowcaseConfigDoc } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; config: ShowcaseConfigDoc; autoAddedMas: string[] }
+  | { ok: false; error: string }
+> {
   await ensureShowcaseIndexes(shopDb);
 
   const normalizedItems = payload.items.map((item, idx) => ({
@@ -385,6 +488,34 @@ export async function updateShowcaseConfig(
     }
   }
 
+  // Auto-create dedicated top-level showcase items & /xem-nhanh/<ma> links for external SKUs attached in packages
+  const existingMaSet = new Set(
+    normalizedItems.map((i) => i.productMa.trim().toLowerCase())
+  );
+  const autoAddedMas: string[] = [];
+  for (const item of normalizedItems) {
+    for (const pkg of item.packages || []) {
+      const sku = String(pkg.productMa || "").trim();
+      if (!sku) continue;
+      const key = sku.toLowerCase();
+      if (existingMaSet.has(key)) continue;
+      if (normalizedItems.length >= 50) break;
+      existingMaSet.add(key);
+      autoAddedMas.push(sku);
+      normalizedItems.push({
+        productMa: sku,
+        enabled: true,
+        sortOrder: normalizedItems.length,
+        customTitle: "",
+        customSubtitle: "",
+        badgeText: "",
+        verticalMediaUrl: "",
+        ctaLabel: DEFAULT_SHOWCASE_CTA_LABEL,
+        packages: [],
+      });
+    }
+  }
+
   const now = new Date();
   const nextDoc: ShowcaseConfigDoc = {
     id: SHOWCASE_DOC_ID,
@@ -396,8 +527,9 @@ export async function updateShowcaseConfig(
     enableShippingFee: payload.enableShippingFee !== false,
     freeShipOverride: Boolean(payload.freeShipOverride),
     defaultPromotionCode: String(payload.defaultPromotionCode || "").trim().toUpperCase(),
-    items: normalizedItems.map((it) => ({
+    items: normalizedItems.map((it, idx) => ({
       ...it,
+      sortOrder: idx,
       ctaLabel: normalizeCtaLabel(it.ctaLabel),
       packages: Array.isArray(it.packages) ? it.packages : [],
     })),
@@ -415,7 +547,7 @@ export async function updateShowcaseConfig(
   await redisInvalidateShopCache().catch(() => {});
   syncBus.publish(["shop_mobile_showcase"], "admin-showcase-update");
 
-  return { ok: true, config: nextDoc };
+  return { ok: true, config: nextDoc, autoAddedMas };
 }
 
 function resolveSelectedPackage(

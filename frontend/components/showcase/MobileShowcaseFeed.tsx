@@ -15,6 +15,12 @@ export function MobileShowcaseFeed({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedItem, setSelectedItem] = useState<PublicShowcaseItem | null>(null);
+  const [initialPackageId, setInitialPackageId] = useState<string>("");
+
+  const openRegister = (item: PublicShowcaseItem, packageId?: string) => {
+    setSelectedItem(item);
+    setInitialPackageId(packageId || "");
+  };
 
   const items = initialData.items;
   const activeItem = items[activeIndex] || items[0] || null;
@@ -125,7 +131,7 @@ export function MobileShowcaseFeed({
             key={item.productMa}
             item={item}
             index={idx}
-            onOpenRegister={setSelectedItem}
+            onOpenRegister={openRegister}
           />
         ))}
       </main>
@@ -147,7 +153,7 @@ export function MobileShowcaseFeed({
             </div>
             <button
               type="button"
-              onClick={() => setSelectedItem(activeItem)}
+              onClick={() => openRegister(activeItem)}
               className="shrink-0 rounded-full bg-gradient-to-r from-emerald-700 to-green-600 px-5 py-3 text-sm font-bold text-white shadow-lg transition active:scale-[0.98]"
             >
               {activeItem.ctaLabel || "Mua ngay để được ưu đãi"}
@@ -159,11 +165,15 @@ export function MobileShowcaseFeed({
       {/* Quick registration / COD order drawer */}
       <QuickRegisterDrawer
         item={selectedItem}
+        initialPackageId={initialPackageId}
         enablePromotions={initialData.enablePromotions !== false}
         enableShippingFee={initialData.enableShippingFee !== false}
         freeShipOverride={Boolean(initialData.freeShipOverride)}
         defaultPromotionCode={initialData.defaultPromotionCode || ""}
-        onClose={() => setSelectedItem(null)}
+        onClose={() => {
+          setSelectedItem(null);
+          setInitialPackageId("");
+        }}
       />
     </div>
   );

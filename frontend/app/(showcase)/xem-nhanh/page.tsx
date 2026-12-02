@@ -18,9 +18,9 @@ async function loadInitialShowcase(): Promise<PublicShowcasePayload> {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as Partial<PublicShowcasePayload>;
-    const items = Array.isArray(data.items) ? data.items.slice(0, 1) : [];
+    const items = Array.isArray(data.items) ? data.items : [];
     return {
-      pageTitle: items[0]?.displayTitle || data.pageTitle || "Ưu đãi nổi bật",
+      pageTitle: data.pageTitle || items[0]?.displayTitle || "Ưu đãi nổi bật",
       promoBannerText: data.promoBannerText || "",
       promoEnabled: Boolean(data.promoEnabled),
       enablePromotions: data.enablePromotions !== false,

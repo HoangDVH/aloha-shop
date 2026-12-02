@@ -31,6 +31,7 @@ import type { PublicShowcaseItem, ShowcasePackageOption } from "./types";
 
 type QuickRegisterDrawerProps = {
   item: PublicShowcaseItem | null;
+  initialPackageId?: string;
   enablePromotions?: boolean;
   enableShippingFee?: boolean;
   freeShipOverride?: boolean;
@@ -103,6 +104,7 @@ function makeRequestId() {
 
 export function QuickRegisterDrawer({
   item,
+  initialPackageId = "",
   enablePromotions = true,
   enableShippingFee = true,
   freeShipOverride = false,
@@ -154,11 +156,14 @@ export function QuickRegisterDrawer({
     if (!item) return;
     setRequestId(makeRequestId());
     const pkgs = Array.isArray(item.packages) ? item.packages : [];
-    const defaultPkg = pkgs.find((p) => p.isDefault) || null;
+    const preselectedPkg =
+      (initialPackageId ? pkgs.find((p) => p.id === initialPackageId) : null) ||
+      pkgs.find((p) => p.isDefault) ||
+      null;
     if (pkgs.length > 0) {
       setStep(1);
-      setSelectedPackageId(defaultPkg ? defaultPkg.id : SINGLE_OPTION_ID);
-      setQuantity(defaultPkg ? defaultPkg.quantity : 1);
+      setSelectedPackageId(preselectedPkg ? preselectedPkg.id : SINGLE_OPTION_ID);
+      setQuantity(preselectedPkg ? preselectedPkg.quantity : 1);
     } else {
       setStep(2);
       setSelectedPackageId("");
@@ -169,11 +174,11 @@ export function QuickRegisterDrawer({
     setQuote(null);
     setShowNoteInput(false);
     setShowPriceDetails(true);
-    const initCode = defaultPkg ? "" : String(defaultPromotionCode || "").trim().toUpperCase();
+    const initCode = preselectedPkg ? "" : String(defaultPromotionCode || "").trim().toUpperCase();
     setPromoInput(initCode);
     setAppliedPromoCode(initCode);
     setShowPromoInput(Boolean(initCode));
-  }, [item, defaultPromotionCode]);
+  }, [item, initialPackageId, defaultPromotionCode]);
 
   useEffect(() => {
     if (!item || provinces.length > 0) return;
@@ -276,19 +281,36 @@ export function QuickRegisterDrawer({
       ? Math.max(0, Number(selectedPkg.shippingFee || 0))
       : 0;
   const displayUnitPrice = quote ? quote.unitPrice : item.price;
+  const singleUnitPrice = selectedPkg ? item.price : displayUnitPrice;
   const subtotal = quote ? quote.subtotal : fallbackSubtotal;
   const goodsDiscount = selectedPkg ? 0 : quote ? quote.goodsDiscount : 0;
   const shippingFeeCharged = quote ? quote.shippingFeeCharged : fallbackShip;
   const totalAmount = quote ? quote.total : fallbackSubtotal + fallbackShip;
 
   const thumbUrl = item.imageUrl || item.verticalMediaUrl || "";
+  const activeThumbUrl = selectedPkg?.imageUrl || thumbUrl;
+  const selectedRetailCompare = selectedPkg
+    ? (selectedPkg.catalogPrice || item.price) * selectedPkg.quantity
+    : 0;
+  const selectedSavings =
+    selectedPkg && selectedRetailCompare > selectedPkg.packagePrice
+      ? selectedRetailCompare - selectedPkg.packagePrice
+      : 0;
+  const selectedDiscountPercent =
+    selectedSavings > 0 && selectedRetailCompare > 0
+      ? Math.round((selectedSavings / selectedRetailCompare) * 100)
+      : 0;
+  const selectedPerUnit =
+    selectedPkg && selectedPkg.quantity > 1
+      ? Math.round(selectedPkg.packagePrice / selectedPkg.quantity)
+      : 0;
   const step1ShipSummary = selectedPkg
     ? selectedPkg.shippingMode === "free"
       ? "Freeship"
       : selectedPkg.shippingMode === "fixed"
         ? Number(selectedPkg.shippingFee || 0) === 0
           ? "Freeship"
-          : `+${Number(selectedPkg.shippingFee || 0).toLocaleString("vi-VN")}đ ship`
+          : `Hỗ trợ ship ${Number(selectedPkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
         : "Ship theo địa chỉ"
     : !enableShippingFee || freeShipOverride
       ? "Freeship"
@@ -354,7 +376,7 @@ export function QuickRegisterDrawer({
       if (selectedPkg.shippingMode === "free") return "Freeship";
       if (selectedPkg.shippingMode === "fixed") {
         const fee = Math.max(0, Number(selectedPkg.shippingFee || 0));
-        return fee === 0 ? "Freeship" : `Ship ${fee.toLocaleString("vi-VN")}đ`;
+        return fee === 0 ? "Freeship" : `Hỗ trợ ship ${fee.toLocaleString("vi-VN")}đ`;
       }
     }
     if (!enableShippingFee || freeShipOverride) return "Freeship";
@@ -570,11 +592,11 @@ export function QuickRegisterDrawer({
               {/* Compact Product Header */}
               <div className="mb-3 flex items-center gap-3 rounded-2xl bg-gray-50 p-2.5">
                 <div className="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white">
-                  {thumbUrl ? (
+                  {activeThumbUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={thumbUrl}
-                      alt={item.displayTitle}
+                      src={activeThumbUrl}
+                      alt={selectedPkg?.productName || item.displayTitle}
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -583,16 +605,33 @@ export function QuickRegisterDrawer({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="line-clamp-2 text-xs font-bold leading-snug text-gray-900">
-                    {item.displayTitle}
+                    {selectedPkg?.productName || item.displayTitle}
                   </div>
-                  <div className="mt-1 flex items-center gap-2">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     <span className="text-base font-extrabold text-rose-600">
-                      {(selectedPkg ? selectedPkg.packagePrice : displayUnitPrice * quantity).toLocaleString("vi-VN")}đ
+                      {(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ
                     </span>
+                    {selectedSavings > 0 && (
+                      <span className="text-xs text-gray-400 line-through">
+                        {selectedRetailCompare.toLocaleString("vi-VN")}đ
+                      </span>
+                    )}
+                    {selectedDiscountPercent > 0 && (
+                      <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        -{selectedDiscountPercent}%
+                      </span>
+                    )}
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
                       {step1ShipSummary}
                     </span>
                   </div>
+                  {selectedSavings > 0 && (
+                    <div className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                      {selectedPerUnit > 0
+                        ? `Chỉ ${selectedPerUnit.toLocaleString("vi-VN")}đ/sp • Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`
+                        : `Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -639,13 +678,25 @@ export function QuickRegisterDrawer({
                       >
                         {isSingleActive && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                       </span>
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white">
+                        {thumbUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={thumbUrl}
+                            alt={item.displayTitle}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <ShoppingBag className="h-4 w-4 text-gray-400" />
+                        )}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="truncate text-xs font-bold text-gray-900">
                             Mua lẻ • {item.displayTitle}
                           </span>
                           <span className="shrink-0 text-sm font-extrabold text-rose-600">
-                            {(displayUnitPrice * (isSingleActive ? quantity : 1)).toLocaleString("vi-VN")}đ
+                            {(singleUnitPrice * (isSingleActive ? quantity : 1)).toLocaleString("vi-VN")}đ
                           </span>
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-2">
@@ -693,16 +744,21 @@ export function QuickRegisterDrawer({
                 {/* Configured Combo Packages */}
                 {packages.map((pkg) => {
                   const active = selectedPkg?.id === pkg.id;
+                  const pkgThumb = pkg.imageUrl || thumbUrl;
                   const shipTag =
                     pkg.shippingMode === "free"
                       ? "Freeship"
                       : pkg.shippingMode === "fixed"
                         ? Number(pkg.shippingFee || 0) === 0
                           ? "Freeship"
-                          : `+${Number(pkg.shippingFee || 0).toLocaleString("vi-VN")}đ ship`
+                          : `Hỗ trợ ship ${Number(pkg.shippingFee || 0).toLocaleString("vi-VN")}đ`
                         : "Ship theo địa chỉ";
-                  const retailCompare = item.price * pkg.quantity;
+                  const retailCompare = (pkg.catalogPrice || item.price) * pkg.quantity;
                   const savings = retailCompare > pkg.packagePrice ? retailCompare - pkg.packagePrice : 0;
+                  const discountPercent =
+                    savings > 0 && retailCompare > 0
+                      ? Math.round((savings / retailCompare) * 100)
+                      : 0;
 
                   return (
                     <button
@@ -719,7 +775,7 @@ export function QuickRegisterDrawer({
                       }`}
                     >
                       <span
-                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                        className={`mt-3 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
                           active
                             ? "border-emerald-700 bg-emerald-700"
                             : "border-gray-300 bg-white"
@@ -727,6 +783,18 @@ export function QuickRegisterDrawer({
                       >
                         {active && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
                       </span>
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white">
+                        {pkgThumb ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={pkgThumb}
+                            alt={pkg.label}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <ShoppingBag className="h-4 w-4 text-gray-400" />
+                        )}
+                      </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs font-bold leading-snug text-gray-900">
@@ -736,25 +804,32 @@ export function QuickRegisterDrawer({
                             {pkg.packagePrice.toLocaleString("vi-VN")}đ
                           </span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              pkg.shippingMode === "free" ||
-                              (pkg.shippingMode === "fixed" && Number(pkg.shippingFee || 0) === 0)
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {shipTag}
-                          </span>
-                          {pkg.badgeText && (
-                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                              {pkg.badgeText}
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                pkg.shippingMode === "free" ||
+                                (pkg.shippingMode === "fixed" && Number(pkg.shippingFee || 0) === 0)
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {shipTag}
                             </span>
-                          )}
+                            {discountPercent > 0 && (
+                              <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                -{discountPercent}%
+                              </span>
+                            )}
+                            {pkg.badgeText && (
+                              <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                                {pkg.badgeText}
+                              </span>
+                            )}
+                          </div>
                           {savings > 0 && (
-                            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
-                              Tiết kiệm {savings.toLocaleString("vi-VN")}đ
+                            <span className="shrink-0 text-[11px] text-gray-400 line-through">
+                              {retailCompare.toLocaleString("vi-VN")}đ
                             </span>
                           )}
                         </div>
@@ -773,11 +848,18 @@ export function QuickRegisterDrawer({
 
             {/* Sticky Bottom CTA Step 1 */}
             <div className="shrink-0 border-t border-gray-200 bg-white px-4 py-3">
-              <div className="mb-2 flex items-center justify-between text-xs">
-                <span className="text-gray-600">
-                  Tạm tính • <strong className="text-emerald-700">{step1ShipSummary}</strong>
-                </span>
-                <span className="text-base font-extrabold text-rose-600">
+              <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5 text-gray-600">
+                  <span>
+                    Tạm tính • <strong className="text-emerald-700">{step1ShipSummary}</strong>
+                  </span>
+                  {selectedSavings > 0 && (
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+                      Tiết kiệm {selectedSavings.toLocaleString("vi-VN")}đ
+                    </span>
+                  )}
+                </div>
+                <span className="shrink-0 text-base font-extrabold text-rose-600">
                   {totalAmount.toLocaleString("vi-VN")}đ
                 </span>
               </div>
@@ -800,11 +882,11 @@ export function QuickRegisterDrawer({
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/50 px-3 py-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-white">
-                      {thumbUrl ? (
+                      {activeThumbUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={thumbUrl}
-                          alt={item.displayTitle}
+                          src={activeThumbUrl}
+                          alt={selectedPkg?.productName || item.displayTitle}
                           className="h-full w-full object-cover"
                         />
                       ) : (

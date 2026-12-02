@@ -146,10 +146,13 @@ export function registerShopShowcaseRoutes(
         getAdminShowcaseConfig(shopDb),
         listAdminShowcasePromotions(shopDb).catch(() => []),
       ]);
-      const productDetails = await getAdminShowcaseProductMap(
-        shopDb,
-        config.items.map((i) => i.productMa)
-      ).catch(() => ({}));
+      const allCodes = config.items.flatMap((i) => [
+        i.productMa,
+        ...(Array.isArray(i.packages)
+          ? i.packages.map((p) => String(p.productMa || "").trim()).filter(Boolean)
+          : []),
+      ]);
+      const productDetails = await getAdminShowcaseProductMap(shopDb, allCodes).catch(() => ({}));
       res.json({ ok: true, config, activePromotions, productDetails });
     } catch {
       res.status(500).json({ error: "Không tải được cấu hình trang 1 sản phẩm" });
@@ -171,7 +174,19 @@ export function registerShopShowcaseRoutes(
       if (result.ok === false) {
         return res.status(400).json({ error: result.error });
       }
-      return res.json({ ok: true, config: result.config });
+      const allCodes = result.config.items.flatMap((i) => [
+        i.productMa,
+        ...(Array.isArray(i.packages)
+          ? i.packages.map((p) => String(p.productMa || "").trim()).filter(Boolean)
+          : []),
+      ]);
+      const productDetails = await getAdminShowcaseProductMap(shopDb, allCodes).catch(() => ({}));
+      return res.json({
+        ok: true,
+        config: result.config,
+        productDetails,
+        autoAddedMas: result.autoAddedMas,
+      });
     } catch {
       return res.status(500).json({ error: "Không lưu được cấu hình trang 1 sản phẩm" });
     }
