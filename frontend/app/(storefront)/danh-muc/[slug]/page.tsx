@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { ShopPageLoader } from "@/components/ShopPageLoader";
 import { fetchSessionProducts } from "@/lib/shopCatalogSessionServer";
 import { fetchCategories, fetchCategoryTree } from "@/lib/api";
-import type { ShopCategoryNavNode } from "@/lib/api";
+import type { ShopCategory, ShopCategoryNavNode } from "@/lib/api";
 import { parseNhomList } from "@/lib/parseNhom";
 import { parseAttrList, parseDvtList } from "@/lib/parseShopFilters";
 import { ProductGrid } from "@/components/ProductCard";
@@ -46,16 +46,47 @@ function parseCategoryIdList(sp: CatSp): number[] {
   return [...new Set(out)];
 }
 
+function pickBestCategoryMatch<T extends { slug: string; count?: number; subs?: unknown[] }>(
+  matches: T[]
+): T | null {
+  let best: T | null = null;
+  for (const item of matches) {
+    if (!best) {
+      best = item;
+      continue;
+    }
+    const itemCount = Number(item.count) || 0;
+    const bestCount = Number(best.count) || 0;
+    if (
+      itemCount > bestCount ||
+      (itemCount === bestCount && (item.subs?.length || 0) > (best.subs?.length || 0))
+    ) {
+      best = item;
+    }
+  }
+  return best;
+}
+
 function findTreeBySlug(
   nodes: ShopCategoryNavNode[],
   s: string
 ): ShopCategoryNavNode | null {
-  for (const n of nodes) {
-    if (n.slug === s) return n;
-    const hit = findTreeBySlug(n.subs || [], s);
-    if (hit) return hit;
-  }
-  return null;
+  const matches: ShopCategoryNavNode[] = [];
+  const walk = (list: ShopCategoryNavNode[]) => {
+    for (const n of list) {
+      if (n.slug === s) matches.push(n);
+      if (n.subs?.length) walk(n.subs);
+    }
+  };
+  walk(nodes);
+  return pickBestCategoryMatch(matches);
+}
+
+function findCategoryBySlug(
+  items: ShopCategory[] | undefined,
+  s: string
+): ShopCategory | null {
+  return pickBestCategoryMatch((items || []).filter((c) => c.slug === s));
 }
 
 export async function generateMetadata({
@@ -83,7 +114,7 @@ export async function generateMetadata({
       fetchCategoryTree(),
     ]);
     const treeNode = findTreeBySlug(tree.items || [], slug);
-    const bySlug = (cats.items || []).find((c) => c.slug === slug);
+    const bySlug = findCategoryBySlug(cats.items, slug);
     name = treeNode?.name || bySlug?.name || slug;
   } catch {
     /* giữ slug */
@@ -147,7 +178,7 @@ async function CategoryBody({
   };
 
   let treeNode: ShopCategoryNavNode | null = null;
-  let bySlug: { name: string; path: string; slug: string; count: number } | undefined;
+  let bySlug: ShopCategory | null = null;
   let defaultPath = "";
   let defaultCategoryId = 0;
 
@@ -158,7 +189,7 @@ async function CategoryBody({
       fetchCategoryTree(),
     ]);
     treeNode = findTreeBySlug(treeRes.items || [], slug);
-    bySlug = cats.items.find((c) => c.slug === slug);
+    bySlug = findCategoryBySlug(cats.items, slug);
     defaultPath = treeNode?.path || bySlug?.path || bySlug?.name || "";
     defaultCategoryId = Number(treeNode?.id) || 0;
   } catch (e: any) {
