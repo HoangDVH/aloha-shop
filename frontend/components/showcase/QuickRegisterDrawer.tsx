@@ -775,50 +775,65 @@ export function QuickRegisterDrawer({
           /* STEP 1: Choose package or default single product */
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-              {/* Compact Product Header */}
-              <div className="mb-3 flex items-center gap-3 rounded-2xl bg-gray-50 p-2.5">
-                {renderZoomableThumb({
-                  src: activeThumbUrl,
-                  alt: selectedPkg?.productName || item.displayTitle,
-                  boxClassName: "h-13 w-13 rounded-xl",
-                  iconClassName: "h-5 w-5 text-gray-400",
-                  onZoom: () =>
-                    openLightbox({
-                      title: selectedPkg ? selectedPkg.label : retailDisplayLabel,
-                      priceText: `${(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ`,
-                      images: activeImages,
-                    }),
-                })}
-                <div className="min-w-0 flex-1">
-                  <div className="line-clamp-2 text-xs font-bold leading-snug text-gray-900">
-                    {selectedPkg?.productName || item.displayTitle}
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <span className="text-base font-extrabold text-rose-600">
-                      {(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ
-                    </span>
-                    {selectedSavings > 0 && (
-                      <span className="text-xs text-gray-400 line-through">
-                        {selectedRetailCompare.toLocaleString("vi-VN")}đ
-                      </span>
-                    )}
-                    {selectedDiscountPercent > 0 && (
-                      <span className="rounded-full bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                        -{selectedDiscountPercent}%
-                      </span>
-                    )}
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                      {step1ShipSummary}
-                    </span>
-                  </div>
-                  {selectedSavings > 0 && (
-                    <div className="mt-0.5 text-[11px] font-semibold text-emerald-700">
-                      {selectedPerUnit > 0
-                        ? `Chỉ ${selectedPerUnit.toLocaleString("vi-VN")}đ/sp • Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`
-                        : `Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`}
-                    </div>
-                  )}
+              {/* Compact Product Header (Highlighted Active Selection) */}
+              <div className="mb-3 rounded-2xl bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 p-3 text-white shadow-md ring-1 ring-emerald-950/10">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                    Đang chọn
+                  </span>
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-50">
+                    {step1ShipSummary}
+                  </span>
                 </div>
+                <div className="flex items-center gap-3">
+                  {renderZoomableThumb({
+                    src: activeThumbUrl,
+                    alt: selectedPkg?.productName || item.displayTitle,
+                    boxClassName: "h-14 w-14 rounded-xl ring-2 ring-white/25",
+                    iconClassName: "h-5 w-5 text-emerald-200",
+                    onZoom: () =>
+                      openLightbox({
+                        title: selectedPkg ? selectedPkg.label : retailDisplayLabel,
+                        priceText: `${(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ`,
+                        images: activeImages,
+                      }),
+                  })}
+                  <div className="min-w-0 flex-1">
+                    <div className="line-clamp-2 text-xs font-bold leading-snug text-white">
+                      {selectedPkg?.productName || item.displayTitle}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      <span className="text-base font-extrabold text-amber-300">
+                        {(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ
+                      </span>
+                      {selectedSavings > 0 && (
+                        <span className="text-xs text-emerald-200/75 line-through">
+                          {selectedRetailCompare.toLocaleString("vi-VN")}đ
+                        </span>
+                      )}
+                      {selectedDiscountPercent > 0 && (
+                        <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          -{selectedDiscountPercent}%
+                        </span>
+                      )}
+                    </div>
+                    {selectedSavings > 0 && (
+                      <div className="mt-0.5 text-[11px] font-semibold text-emerald-200">
+                        {selectedPerUnit > 0
+                          ? `Chỉ ${selectedPerUnit.toLocaleString("vi-VN")}đ/sp • Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`
+                          : `Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="mb-2 flex items-center gap-2 px-0.5">
+                <span className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                  Chọn gói bên dưới
+                </span>
+                <span className="h-px flex-1 bg-gray-200" />
               </div>
 
               {/* Single-select Package Radio Cards */}
