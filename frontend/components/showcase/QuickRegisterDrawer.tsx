@@ -776,13 +776,13 @@ export function QuickRegisterDrawer({
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
               {/* Compact Product Header (Highlighted Active Selection) */}
-              <div className="mb-3 rounded-2xl bg-gradient-to-br from-emerald-900 via-emerald-800 to-teal-900 p-3 text-white shadow-md ring-1 ring-emerald-950/10">
+              <div className="mb-3 rounded-2xl border border-amber-400/80 bg-gradient-to-br from-amber-100 via-yellow-200 to-amber-200 p-3 text-amber-950 shadow-sm">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-200">
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-950">
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-600" />
                     Đang chọn
                   </span>
-                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-50">
+                  <span className="rounded-full bg-red-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
                     {step1ShipSummary}
                   </span>
                 </div>
@@ -790,8 +790,8 @@ export function QuickRegisterDrawer({
                   {renderZoomableThumb({
                     src: activeThumbUrl,
                     alt: selectedPkg?.productName || item.displayTitle,
-                    boxClassName: "h-14 w-14 rounded-xl ring-2 ring-white/25",
-                    iconClassName: "h-5 w-5 text-emerald-200",
+                    boxClassName: "h-14 w-14 rounded-xl ring-2 ring-white shadow-sm",
+                    iconClassName: "h-5 w-5 text-amber-700",
                     onZoom: () =>
                       openLightbox({
                         title: selectedPkg ? selectedPkg.label : retailDisplayLabel,
@@ -800,26 +800,26 @@ export function QuickRegisterDrawer({
                       }),
                   })}
                   <div className="min-w-0 flex-1">
-                    <div className="line-clamp-2 text-xs font-bold leading-snug text-white">
+                    <div className="line-clamp-2 text-xs font-extrabold leading-snug text-amber-950">
                       {selectedPkg?.productName || item.displayTitle}
                     </div>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <span className="text-base font-extrabold text-amber-300">
+                      <span className="text-base font-extrabold text-red-700">
                         {(selectedPkg ? selectedPkg.packagePrice : singleUnitPrice * quantity).toLocaleString("vi-VN")}đ
                       </span>
                       {selectedSavings > 0 && (
-                        <span className="text-xs text-emerald-200/75 line-through">
+                        <span className="text-xs text-amber-900/55 line-through">
                           {selectedRetailCompare.toLocaleString("vi-VN")}đ
                         </span>
                       )}
                       {selectedDiscountPercent > 0 && (
-                        <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                        <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs">
                           -{selectedDiscountPercent}%
                         </span>
                       )}
                     </div>
                     {selectedSavings > 0 && (
-                      <div className="mt-0.5 text-[11px] font-semibold text-emerald-200">
+                      <div className="mt-0.5 text-[11px] font-bold text-emerald-800">
                         {selectedPerUnit > 0
                           ? `Chỉ ${selectedPerUnit.toLocaleString("vi-VN")}đ/sp • Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`
                           : `Tiết kiệm ${selectedSavings.toLocaleString("vi-VN")}đ`}
