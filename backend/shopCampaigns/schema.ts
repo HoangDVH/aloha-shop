@@ -101,6 +101,14 @@ const bannerSchema = z.object({
   alt: plainText(120).optional(),
 });
 
+const effectSchema = z
+  .object({
+    type: z.enum(["none", "petals", "snow", "tet", "sparkles"]),
+    density: z.enum(["low", "medium", "high"]).optional(),
+    scope: z.enum(["banner", "page"]).optional(),
+  })
+  .optional();
+
 const displaySchema = z.object({
   colors: z.object({
     primary: z.string().regex(HEX, "Màu dạng #RRGGBB"),
@@ -122,6 +130,7 @@ const displaySchema = z.object({
   tiles: z.array(z.object({ icon: z.string().max(40), label: plainText(24), href })).max(8),
   welcome: z.object({ enabled: z.boolean(), title: plainText(80), body: plainText(240) }),
   flashStage: z.object({ title: plainText(60), badge: plainText(24), subtitle: plainText(140) }).optional(),
+  effect: effectSchema,
 });
 
 export const campaignContentSchema = z

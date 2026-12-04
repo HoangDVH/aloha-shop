@@ -13,6 +13,7 @@ import { DealsRules } from "./DealsRules";
 import { DealsEmpty } from "./DealsEmpty";
 import { DealsOverview, LazyMount } from "./DealsOverview";
 import { DealsBanner } from "./DealsBanner";
+import { CampaignEffect } from "./CampaignEffect";
 import { DealsBestSellers } from "./DealsBestSellers";
 import { DealsProductTabs } from "./DealsProductTabs";
 import { DealsMoreFeed } from "./DealsMoreFeed";
@@ -107,6 +108,7 @@ export function DealsPage() {
   if (overview || (activeTab === "deal-hot" && !groups.hot.length)) {
     return (
       <div style={themeStyle}>
+        <CampaignEffect effect={campaign.display.effect} scope="page" />
         <div className="mx-auto max-w-7xl px-3 py-3 sm:px-4 sm:py-5">
           <DealsOverview campaign={campaign} vouchers={vouchers} viewer={viewer} offsetMs={offsetMs} lastHours={lastHours} />
         </div>
@@ -206,6 +208,7 @@ export function DealsPage() {
 
   return (
     <div style={themeStyle}>
+      <CampaignEffect effect={campaign.display.effect} scope="page" />
       <div className="mx-auto max-w-7xl space-y-8 px-3 py-3 sm:space-y-12 lg:space-y-14 sm:px-4 sm:py-5">
         <DealsBanner campaign={campaign} />
         <QuickTiles

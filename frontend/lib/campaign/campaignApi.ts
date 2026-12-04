@@ -14,6 +14,16 @@ export type CampaignBannerUI = {
   alt?: string;
 };
 
+export type CampaignEffectType = "none" | "petals" | "snow" | "tet" | "sparkles";
+export type CampaignEffectDensity = "low" | "medium" | "high";
+export type CampaignEffectScope = "banner" | "page";
+
+export type CampaignEffectUI = {
+  type: CampaignEffectType;
+  density?: CampaignEffectDensity;
+  scope?: CampaignEffectScope;
+};
+
 export type CampaignDisplayUI = {
   colors: { primary: string; accent: string; cream: string };
   announcement: { text: string; href?: string };
@@ -31,6 +41,7 @@ export type CampaignDisplayUI = {
   tiles: { icon: string; label: string; href: string }[];
   welcome: { enabled: boolean; title: string; body: string };
   flashStage?: FlashStageText;
+  effect?: CampaignEffectUI;
 };
 
 export type FlashStageText = { title: string; badge: string; subtitle: string };

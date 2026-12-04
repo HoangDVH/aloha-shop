@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Collapse, Input, Tooltip } from "antd";
+import { Collapse, Input, Segmented, Tooltip } from "antd";
 import {
   Image as ImageIcon,
   Info,
@@ -15,9 +15,17 @@ import {
   Plus,
   Trash2,
   Zap,
+  Sparkles,
 } from "lucide-react";
-import type { CampaignBannerUI } from "@/lib/campaign/campaignApi";
+import type {
+  CampaignBannerUI,
+  CampaignEffectDensity,
+  CampaignEffectScope,
+  CampaignEffectType,
+  CampaignEffectUI,
+} from "@/lib/campaign/campaignApi";
 import type { CampaignContentAdmin, FieldError } from "@/lib/campaign/campaignAdminApi";
+import { CampaignEffect, resolveCampaignEffect } from "@/components/campaign/deals/CampaignEffect";
 import { FLASH_STAGE_DEFAULT } from "@/lib/campaign/flashSlots";
 import { CAMPAIGN_PALETTES, matchPalette } from "@/lib/campaign/campaignPalettes";
 import { fieldErrorsFor } from "../wizardModel";
@@ -453,6 +461,112 @@ function FlashStagePreview({ countdown }: { countdown: boolean }) {
   );
 }
 
+const EFFECT_OPTIONS: {
+  type: CampaignEffectType;
+  label: string;
+  hint: string;
+  swatch: string;
+}[] = [
+  { type: "none", label: "Không hiệu ứng", hint: "Tắt hiệu ứng rơi", swatch: "bg-slate-200 border-slate-300" },
+  { type: "snow", label: "Tuyết rơi (Noel)", hint: "Bông tuyết trắng dịu nhẹ", swatch: "bg-sky-100 border-sky-300" },
+  { type: "petals", label: "Cánh hoa hồng", hint: "Hợp 8/3, 20/10, Valentine", swatch: "bg-pink-300 border-pink-400" },
+  { type: "tet", label: "Hoa mai & Hoa đào", hint: "Không khí Tết Nguyên đán", swatch: "bg-amber-300 border-amber-400" },
+  { type: "sparkles", label: "Sao lấp lánh", hint: "Hợp Siêu sale 11.11, 12.12", swatch: "bg-yellow-200 border-amber-300" },
+];
+
+function EffectSection({
+  display,
+  setDisplay,
+}: {
+  display: Display;
+  setDisplay: (p: Partial<Display>) => void;
+}) {
+  const cfg = resolveCampaignEffect(display.effect);
+  const updateEffect = (patch: Partial<CampaignEffectUI>) => {
+    setDisplay({ effect: { ...cfg, ...patch } });
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        {EFFECT_OPTIONS.map((opt) => {
+          const active = cfg.type === opt.type;
+          return (
+            <button
+              key={opt.type}
+              type="button"
+              aria-pressed={active}
+              onClick={() => updateEffect({ type: opt.type })}
+              className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all cursor-pointer ${
+                active
+                  ? "border-emerald-600 ring-2 ring-emerald-100 bg-emerald-50/20 shadow-xs"
+                  : "border-slate-200 bg-white hover:border-emerald-400"
+              }`}
+            >
+              <span className={`h-5 w-5 shrink-0 rounded-full border ${opt.swatch}`} aria-hidden />
+              <div className="min-w-0">
+                <span className="block truncate text-xs font-bold text-slate-800">{opt.label}</span>
+                <span className="block truncate text-[10px] text-slate-400">{opt.hint}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {cfg.type !== "none" ? (
+        <>
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold text-slate-600">Phạm vi hiển thị</div>
+              <Segmented
+                size="small"
+                value={cfg.scope}
+                onChange={(v) => updateEffect({ scope: v as CampaignEffectScope })}
+                options={[
+                  { value: "banner", label: "Chỉ khung Banner" },
+                  { value: "page", label: "Toàn trang Ưu đãi" },
+                ]}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="text-[11px] font-bold text-slate-600">Mật độ rơi</div>
+              <Segmented
+                size="small"
+                value={cfg.density}
+                onChange={(v) => updateEffect({ density: v as CampaignEffectDensity })}
+                options={[
+                  { value: "low", label: "Nhẹ" },
+                  { value: "medium", label: "Vừa" },
+                  { value: "high", label: "Nhiều" },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div
+            className="relative h-24 overflow-hidden rounded-xl border border-slate-200 shadow-2xs"
+            style={{ background: `linear-gradient(135deg, ${display.colors.primary}, ${display.colors.accent})` }}
+            aria-label="Xem trước hiệu ứng"
+          >
+            <CampaignEffect effect={{ ...cfg, scope: "banner" }} scope="banner" />
+            <div className="relative z-10 flex h-full items-center justify-between px-4 text-white">
+              <div>
+                <div className="text-xs font-bold">Xem trước hiệu ứng trên nền chiến dịch</div>
+                <div className="text-[11px] text-white/80">
+                  {cfg.scope === "page"
+                    ? "Trên trang Ưu đãi sẽ rơi nhẹ toàn màn hình (tự giảm một nửa trên điện thoại)"
+                    : "Chỉ rơi gọn trong khung Banner đầu trang Ưu đãi"}
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 export function DisplayStep({ content, update, errors }: Props) {
   const display = content.display;
   const setDisplay = (patch: Partial<Display>) =>
@@ -522,6 +636,23 @@ export function DisplayStep({ content, update, errors }: Props) {
         </div>
 
         <ColorSection display={display} setDisplay={setDisplay} />
+      </div>
+
+      {/* Card 2b: Hiệu ứng trang trí theo mùa */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
+        <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
+          <div className="w-8 h-8 rounded-lg bg-emerald-50 text-[#2D5A27] flex items-center justify-center font-bold text-sm">
+            <Sparkles size={16} />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900">Hiệu ứng trang trí</h3>
+            <p className="text-xs text-slate-500">
+              Chọn tuyết rơi (Noel), cánh hoa hồng, hoa mai/đào (Tết) hoặc sao lấp lánh trên trang Ưu đãi
+            </p>
+          </div>
+        </div>
+
+        <EffectSection display={display} setDisplay={setDisplay} />
       </div>
 
       {/* Card 3: Thông điệp & Dải thông báo */}

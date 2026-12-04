@@ -20,28 +20,70 @@
   animation: aloha-flip 0.32s cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
-/* Quãng rơi theo chiều cao khung banner (cqh), không theo kích thước cánh hoa. */
+/* Quãng rơi theo chiều cao khung (cqh), tự tương thích cả khung banner lẫn toàn trang. */
+.aloha-fx-layer,
 .aloha-petals {
   container-type: size;
 }
 @keyframes aloha-petal-fall {
   0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
-  10% { opacity: 0.9; }
+  10% { opacity: var(--fx-opacity, 0.9); }
   50% { transform: translate3d(18px, 55cqh, 0) rotate(160deg); }
-  90% { opacity: 0.85; }
+  90% { opacity: var(--fx-opacity, 0.85); }
   100% { transform: translate3d(-10px, 110cqh, 0) rotate(320deg); opacity: 0; }
 }
-.aloha-petal {
+@keyframes aloha-snow-fall {
+  0% { transform: translate3d(0, 0, 0) scale(0.85); opacity: 0; }
+  12% { opacity: var(--fx-opacity, 0.85); }
+  35% { transform: translate3d(14px, 35cqh, 0) scale(1); }
+  70% { transform: translate3d(-16px, 72cqh, 0) scale(0.95); }
+  90% { opacity: var(--fx-opacity, 0.8); }
+  100% { transform: translate3d(8px, 110cqh, 0) scale(0.9); opacity: 0; }
+}
+@keyframes aloha-sparkle-fall {
+  0% { transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg); opacity: 0; }
+  15% { opacity: var(--fx-opacity, 0.9); transform: translate3d(6px, 15cqh, 0) scale(1) rotate(45deg); }
+  50% { opacity: 0.35; transform: translate3d(-8px, 52cqh, 0) scale(0.75) rotate(135deg); }
+  75% { opacity: var(--fx-opacity, 0.9); transform: translate3d(10px, 80cqh, 0) scale(1.05) rotate(225deg); }
+  100% { transform: translate3d(-4px, 110cqh, 0) scale(0.4) rotate(315deg); opacity: 0; }
+}
+.aloha-fx-item {
   position: absolute;
   top: -16px;
-  border-radius: 80% 0 80% 0;
-  background: linear-gradient(135deg, #ffd1dc, #f48fb1);
-  box-shadow: 0 1px 2px rgba(194, 24, 91, 0.2);
   opacity: 0;
-  animation-name: aloha-petal-fall;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
   will-change: transform, opacity;
+}
+.aloha-petal {
+  border-radius: 80% 0 80% 0;
+  background: linear-gradient(135deg, #ffd1dc, #f48fb1);
+  box-shadow: 0 1px 2px rgba(194, 24, 91, 0.2);
+  animation-name: aloha-petal-fall;
+}
+.aloha-fx-snow {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, rgba(224, 242, 254, 0.95) 65%, rgba(186, 230, 253, 0.25) 100%);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.9), 0 0 2px rgba(14, 165, 233, 0.25);
+  animation-name: aloha-snow-fall;
+}
+.aloha-fx-tet-mai {
+  border-radius: 80% 10% 80% 10%;
+  background: linear-gradient(135deg, #fef08a, #facc15);
+  box-shadow: 0 1px 2px rgba(180, 83, 9, 0.25);
+  animation-name: aloha-petal-fall;
+}
+.aloha-fx-tet-dao {
+  border-radius: 80% 0 80% 0;
+  background: linear-gradient(135deg, #fecdd3, #fb7185);
+  box-shadow: 0 1px 2px rgba(190, 18, 60, 0.22);
+  animation-name: aloha-petal-fall;
+}
+.aloha-fx-sparkle {
+  clip-path: polygon(50% 0%, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0% 50%, 38% 38%);
+  background: linear-gradient(135deg, #ffffff, #fde047);
+  filter: drop-shadow(0 0 4px rgba(250, 204, 21, 0.7));
+  animation-name: aloha-sparkle-fall;
 }
 
 /* Zero-Lag GPU Voucher Claim Animations */
@@ -324,6 +366,7 @@
   .aloha-confetti-burst::before {
     animation: none !important;
   }
+  .aloha-fx-layer,
   .aloha-petals {
     display: none;
   }

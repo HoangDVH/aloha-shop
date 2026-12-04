@@ -61,6 +61,16 @@ export type CampaignBanner = {
 
 export type CampaignTile = { icon: string; label: string; href: string };
 
+export type CampaignEffectType = "none" | "petals" | "snow" | "tet" | "sparkles";
+export type CampaignEffectDensity = "low" | "medium" | "high";
+export type CampaignEffectScope = "banner" | "page";
+
+export type CampaignEffect = {
+  type: CampaignEffectType;
+  density?: CampaignEffectDensity;
+  scope?: CampaignEffectScope;
+};
+
 export type CampaignDisplay = {
   colors: { primary: string; accent: string; cream: string };
   announcement: { text: string; href?: string };
@@ -80,6 +90,8 @@ export type CampaignDisplay = {
   welcome: { enabled: boolean; title: string; body: string };
   /** Dải "Sân khấu Flash Sale" trên trang chủ; thiếu thì dùng chữ mặc định. */
   flashStage?: { title: string; badge: string; subtitle: string };
+  /** Hiệu ứng trang trí theo mùa (tuyết rơi, hoa rơi, lấp lánh...); thiếu thì giữ cánh hoa mặc định. */
+  effect?: CampaignEffect;
 };
 
 export type CampaignInfo = {
