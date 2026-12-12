@@ -214,7 +214,6 @@ export async function batchUpsertProducts(
       allow_upsert: true,
       requests: chunk.map(({ metaItem }) => ({
         method: "UPDATE",
-        retailer_id: metaItem.retailer_id,
         data: metaItem,
       })),
     };
@@ -241,18 +240,44 @@ export async function batchUpsertProducts(
 
     const actor = opts?.actor || "admin";
     const validationErrByRetailer = new Map<string, string>();
+    let batchFallbackError = "";
     if (Array.isArray(resJson.validation_status)) {
       for (const vs of resJson.validation_status) {
-        const rid = String(vs?.retailer_id || "").trim();
+        const rid = String(vs?.id || vs?.retailer_id || "").trim();
         const errText = formatValidationErrors(vs?.errors);
-        if (rid && errText) validationErrByRetailer.set(rid.toUpperCase(), errText);
+        if (rid && errText) {
+          validationErrByRetailer.set(rid.toUpperCase(), errText);
+        } else if (errText && !batchFallbackError) {
+          batchFallbackError = errText;
+        }
       }
+    }
+    if (!chunkHandle && batchFallbackError) {
+      // Meta rejected the batch without returning a handle
+      for (const { doc, metaItem } of chunk) {
+        errors.push({ productId: metaItem.id, error: batchFallbackError });
+        bulkOps.push({
+          updateOne: {
+            filter: { _id: doc._id as any },
+            update: {
+              $set: {
+                fbSyncStatus: "failed",
+                fbSyncError: batchFallbackError,
+                fbLastSyncedAt: now,
+                fbLastSyncedBy: actor,
+              },
+              $unset: { fbLastBatchHandle: "" },
+            },
+          },
+        });
+      }
+      continue;
     }
 
     for (const { doc, metaItem } of chunk) {
-      const errText = validationErrByRetailer.get(metaItem.retailer_id.toUpperCase());
+      const errText = validationErrByRetailer.get(metaItem.id.toUpperCase());
       if (errText) {
-        errors.push({ productId: metaItem.retailer_id, error: errText });
+        errors.push({ productId: metaItem.id, error: errText });
         bulkOps.push({
           updateOne: {
             filter: { _id: doc._id as any },
@@ -338,7 +363,9 @@ export async function batchDeleteProducts(
       item_type: "PRODUCT_ITEM",
       requests: chunk.map((d) => ({
         method: "DELETE",
-        retailer_id: String(d.ma || d._id || "").trim().slice(0, 100),
+        data: {
+          id: String(d.ma || d._id || "").trim().slice(0, 100),
+        },
       })),
     };
 
@@ -538,7 +565,7 @@ async function runSyncReviewStatusesFromMeta(
         nextStatus = "failed";
         nextErr = errText || "Meta từ chối duyệt sản phẩm";
         failed += 1;
-      } else if (reviewStatus === "approved") {
+      } else if (reviewStatus === "approved" || reviewStatus === "") {
         // Giữ trạng thái needs_republish nếu dữ liệu web vừa đổi trong lúc chờ
         nextStatus = curStatus === "needs_republish" ? "needs_republish" : "active";
         active += 1;

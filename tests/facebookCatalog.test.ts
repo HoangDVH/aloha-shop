@@ -171,7 +171,7 @@ test("validateAndBuildMetaItem enforces all 9 required Meta fields and formats p
 
   assert.equal(res.valid, true);
   assert.ok(res.metaItem);
-  assert.equal(res.metaItem.retailer_id, "LYTS");
+  assert.equal(res.metaItem.id, "LYTS");
   assert.equal(res.metaItem.item_group_id, "GRP1");
   assert.equal(res.metaItem.price, "150000 VND");
   assert.equal(res.metaItem.sale_price, "120000 VND");
@@ -179,15 +179,15 @@ test("validateAndBuildMetaItem enforces all 9 required Meta fields and formats p
   assert.equal(res.metaItem.condition, "new");
   assert.equal(res.metaItem.brand, "ALOHA Thế Giới Chậu Cây");
   assert.equal(
-    res.metaItem.url,
+    res.metaItem.link,
     buildShowcasePreviewUrl("LYTS", "https://alohathegioichaucay.com")
   );
   assert.equal(
-    res.metaItem.image_url,
+    res.metaItem.image_link,
     "https://alohathegioichaucay.com/uploads/lyts.jpg"
   );
-  assert.equal(res.metaItem.additional_image_urls?.length, 10);
-  assert.notEqual(res.metaItem.description, res.metaItem.name);
+  assert.equal(res.metaItem.additional_image_link?.length, 10);
+  assert.notEqual(res.metaItem.description, res.metaItem.title);
   assert.equal(res.flags.missingDescription, true);
 });
 

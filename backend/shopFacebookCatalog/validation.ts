@@ -199,20 +199,20 @@ export function validateAndBuildMetaItem(
   }
 
   const metaItem: MetaCatalogItemData = {
-    retailer_id: retailerId,
+    id: retailerId,
     ...(opts.itemGroupId && opts.itemGroupId.length <= 100
       ? { item_group_id: opts.itemGroupId }
       : {}),
-    name,
+    title: name,
     description,
     availability,
     condition,
     price: `${intPrice} VND`,
     ...(validSalePrice ? { sale_price: `${validSalePrice} VND` } : {}),
-    url,
-    image_url: imageUrl,
+    link: url,
+    image_link: imageUrl,
     ...(additionalImageUrls.length
-      ? { additional_image_urls: additionalImageUrls }
+      ? { additional_image_link: additionalImageUrls }
       : {}),
     brand,
     inventory,

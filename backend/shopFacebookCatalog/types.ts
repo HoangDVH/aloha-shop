@@ -29,17 +29,17 @@ export type FbValidationFlags = {
 };
 
 export type MetaCatalogItemData = {
-  retailer_id: string;
+  id: string;
   item_group_id?: string;
-  name: string;
+  title: string;
   description: string;
   availability: "in stock" | "out of stock";
   condition: "new";
   price: string;
   sale_price?: string;
-  url: string;
-  image_url: string;
-  additional_image_urls?: string[];
+  link: string;
+  image_link: string;
+  additional_image_link?: string[];
   brand: string;
   inventory: number;
 };
