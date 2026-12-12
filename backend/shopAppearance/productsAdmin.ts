@@ -26,6 +26,7 @@ import {
   WEB_BADGE_VALUES,
 } from "../shopCatalog/webBadge.js";
 import { loadRevenueRankMap } from "../shopCatalog/register.js";
+import { markFbCatalogNeedsRepublish } from "../shopFacebookCatalog/republishHook.js";
 
 const COL = "aloha_products";
 const LOW_STOCK_MAX = 8;
@@ -415,6 +416,7 @@ export function registerShopProductsAdminRoutes(
         );
         await redisInvalidateShopCache();
         syncBus.publish(["aloha_products"], "hienThiWeb", { ids: [ma] });
+        await markFbCatalogNeedsRepublish(db, [String(cur.ma || ma)], "web-visibility").catch(() => {});
         res.json({ ok: true, ma, hienThiWeb });
       } catch (e: any) {
         res.status(500).json({ error: e?.message || "visibility_failed" });
@@ -539,6 +541,7 @@ export function registerShopProductsAdminRoutes(
         );
         await redisInvalidateShopCache();
         syncBus.publish(["aloha_products"], "hienThiWeb-bulk", { ids: mas.slice(0, 50) });
+        await markFbCatalogNeedsRepublish(db, mas, "web-visibility-bulk").catch(() => {});
         res.json({ ok: true, matched: r.matchedCount, modified: r.modifiedCount, hienThiWeb });
       } catch (e: any) {
         res.status(500).json({ error: e?.message || "bulk_visibility_failed" });

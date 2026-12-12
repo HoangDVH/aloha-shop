@@ -12,12 +12,13 @@ import {
   guestCustomerKeyFromPhone,
   type ShowcaseQuoteResult,
 } from "./quoteHelper.js";
-import type {
-  ShowcaseConfigUpdate,
-  ShowcaseItemInput,
-  ShowcasePackageOption,
-  ShowcaseQuickOrderInput,
-  ShowcaseQuoteInput,
+import {
+  MAX_SHOWCASE_ITEMS,
+  type ShowcaseConfigUpdate,
+  type ShowcaseItemInput,
+  type ShowcasePackageOption,
+  type ShowcaseQuickOrderInput,
+  type ShowcaseQuoteInput,
 } from "./schema.js";
 
 export const SHOWCASE_COL = "shop_mobile_showcase";
@@ -82,6 +83,7 @@ export type PublicShowcaseItem = {
   retailLabel: string;
   retailShippingMode: ShowcaseShippingMode;
   retailShippingFee: number;
+  hiddenFromFeed?: boolean;
   packages: PublicShowcasePackageOption[];
 };
 
@@ -250,10 +252,10 @@ export async function getAdminShowcaseProductMap(
   return out;
 }
 
-export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePayload> {
+async function loadAllPublicShowcase(shopDb: Db): Promise<PublicShowcasePayload> {
   const { body } = await publicReadCache.read<PublicShowcasePayload>(
     "showcase",
-    "public",
+    "all",
     async () => {
     const cfg = await getAdminShowcaseConfig(shopDb);
     const activeItems = [...cfg.items]
@@ -349,6 +351,7 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
         retailLabel: String(item.retailLabel || "").trim(),
         retailShippingMode: normalizeRetailShippingMode(item.retailShippingMode),
         retailShippingFee: Math.max(0, Number(item.retailShippingFee || 0)),
+        ...(item.hiddenFromFeed ? { hiddenFromFeed: true } : {}),
         packages: (Array.isArray(item.packages) ? item.packages : []).map((pkg) => {
           const pkgMa = String(pkg.productMa || "").trim() || item.productMa;
           const pkgProd = byMa.get(pkgMa);
@@ -381,11 +384,19 @@ export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePaylo
   return body;
 }
 
+export async function getPublicShowcase(shopDb: Db): Promise<PublicShowcasePayload> {
+  const all = await loadAllPublicShowcase(shopDb);
+  return {
+    ...all,
+    items: all.items.filter((i) => !i.hiddenFromFeed),
+  };
+}
+
 export async function getPublicShowcaseProduct(
   shopDb: Db,
   productMa: string
 ): Promise<(Omit<PublicShowcasePayload, "items"> & { item: PublicShowcaseItem }) | null> {
-  const payload = await getPublicShowcase(shopDb);
+  const payload = await loadAllPublicShowcase(shopDb);
   const needle = productMa.trim().toLowerCase();
   let item = payload.items.find((i) => i.productMa.toLowerCase() === needle) || null;
 
@@ -521,7 +532,7 @@ export async function updateShowcaseConfig(
       if (!sku) continue;
       const key = sku.toLowerCase();
       if (existingMaSet.has(key)) continue;
-      if (normalizedItems.length >= 50) break;
+      if (normalizedItems.length >= MAX_SHOWCASE_ITEMS) break;
       existingMaSet.add(key);
       autoAddedMas.push(sku);
       normalizedItems.push({
@@ -537,6 +548,7 @@ export async function updateShowcaseConfig(
         retailLabel: "",
         retailShippingMode: "auto",
         retailShippingFee: 0,
+        hiddenFromFeed: false,
         packages: [],
       });
     }

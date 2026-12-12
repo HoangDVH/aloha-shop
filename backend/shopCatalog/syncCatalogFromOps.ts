@@ -16,6 +16,7 @@ import { syncBus } from "../syncBus.js";
 import { invalidateCategoryMetaCache } from "./categoryMeta.js";
 import { CATEGORY_COL } from "./categoryCollection.js";
 import { parseKvDate } from "../utils/productCreatedAt.js";
+import { markFbCatalogNeedsRepublish } from "../shopFacebookCatalog/republishHook.js";
 
 const OPS_CAT_COL = "categories";
 const SHOP_CAT_COL = CATEGORY_COL;
@@ -379,6 +380,9 @@ export async function syncCatalogFromOps(
           update.$unset = { nhom: "", nhomPath: "" };
         }
         await shopDb.collection(PROD_COL).updateOne({ _id: (sp as any)._id }, update);
+        if (setDoc.ten !== undefined || setDoc.categoryId !== undefined) {
+          await markFbCatalogNeedsRepublish(shopDb, [ma], "sync-catalog-ops").catch(() => {});
+        }
       }
     }
 

@@ -37,6 +37,8 @@ import { registerShopShippingRoutes } from './shopShipping/routes.js';
 import { registerShopCtvMeRoutes } from './shopOrders/ctvMeRoutes.js';
 import { registerShopAppearanceRoutes } from './shopAppearance/register.js';
 import { registerShopShowcaseRoutes } from './shopShowcase/routes.js';
+import { registerShopFacebookCatalogRoutes } from './shopFacebookCatalog/routes.js';
+import { ensureFbCatalogIndexes, markFbCatalogNeedsRepublish } from './shopFacebookCatalog/republishHook.js';
 import { registerShopArticlesRoutes } from './shopArticles/register.js';
 import { registerShopRecruitmentRoutes, startRecruitmentWorker } from './shopRecruitment/register.js';
 import { registerShopProductsAdminRoutes } from './shopAppearance/productsAdmin.js';
@@ -254,6 +256,7 @@ registerShopShippingRoutes(app, getDb, getOpsDb);
 registerShopCtvMeRoutes(app, getDb, getOpsDb);
 registerShopAppearanceRoutes(app, getOpsDb, getDb);
 registerShopShowcaseRoutes(app, getOpsDb, getDb);
+registerShopFacebookCatalogRoutes(app, getOpsDb, getDb);
 registerShopArticlesRoutes(app, getOpsDb, getDb);
 registerShopRecruitmentRoutes(app, getOpsDb, getDb);
 registerPlantDoctorRoutes(app, getOpsDb, getDb);
@@ -306,6 +309,11 @@ app.post("/api/shop/catalog/notify", (req, res) => {
     : [];
   const source = String(req.body?.source || "catalog-notify").slice(0, 80);
   syncBus.publish(["aloha_products"], source, { ids });
+  if (ids.length) {
+    void getDb()
+      .then((db) => markFbCatalogNeedsRepublish(db, ids, source))
+      .catch(() => {});
+  }
   res.json({ ok: true, ids: ids.length });
 });
 
@@ -373,6 +381,7 @@ app.listen(PORT, '0.0.0.0', () => {
         await normalizeShopOrderAndAccountDates(db);
         await notifStore.ensureAdminNotificationIndexes(db);
         await notifStore.backfillNotificationsIfEmpty(db);
+        await ensureFbCatalogIndexes(db);
       } catch (err) {
         console.warn("[startup] shop notifications/date init warning:", err);
       }

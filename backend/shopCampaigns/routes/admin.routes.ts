@@ -26,6 +26,7 @@ import { campaignStatusText } from "../statusText.js";
 import { CAMPAIGN_ADMIN_MESSAGES as M } from "../messages.js";
 import { isAdminFail, productGifts, type AdminResult, type CampaignDoc } from "../types.js";
 import { registerCampaignOpsRoutes } from "./ops.routes.js";
+import { markFbCatalogNeedsRepublish } from "../../shopFacebookCatalog/republishHook.js";
 
 type GetDb = () => Promise<Db>;
 type Handler = (db: Db, req: AuthRequest) => Promise<AdminResult<unknown>>;
@@ -120,18 +121,35 @@ function registerWrites(app: Express, manage: unknown[], getDb: GetDb) {
     const preset = String(req.body?.preset || "custom");
     return { ok: true, value: await createCampaign(db, buildPresetContent(preset, Date.now()), actorOf(req), preset) };
   });
-  post("/api/shop/admin/campaigns/:id/publish", (db, req) =>
-    publishCampaign(db, idOf(req), revisionOf(req), actorOf(req), confirmOf(req))
-  );
+  post("/api/shop/admin/campaigns/:id/publish", async (db, req) => {
+    const r = await publishCampaign(db, idOf(req), revisionOf(req), actorOf(req), confirmOf(req));
+    if (r.ok) {
+      const mas = (r.value.published || r.value.draft).products.map((p) => p.ma);
+      await markFbCatalogNeedsRepublish(db, mas, "campaign-publish").catch(() => {});
+    }
+    return r;
+  });
   post("/api/shop/admin/campaigns/:id/schedule", (db, req) =>
     scheduleCampaign(db, idOf(req), revisionOf(req), req.body?.at ? String(req.body.at) : null, actorOf(req), confirmOf(req))
   );
   post("/api/shop/admin/campaigns/:id/discard", (db, req) => discardDraft(db, idOf(req), revisionOf(req), actorOf(req)));
-  post("/api/shop/admin/campaigns/:id/pause", (db, req) =>
-    setCampaignPaused(db, idOf(req), req.body?.paused !== false, actorOf(req))
-  );
+  post("/api/shop/admin/campaigns/:id/pause", async (db, req) => {
+    const r = await setCampaignPaused(db, idOf(req), req.body?.paused !== false, actorOf(req));
+    if (r.ok) {
+      const mas = (r.value.published || r.value.draft).products.map((p) => p.ma);
+      await markFbCatalogNeedsRepublish(db, mas, "campaign-pause").catch(() => {});
+    }
+    return r;
+  });
   post("/api/shop/admin/campaigns/:id/duplicate", (db, req) => duplicateCampaign(db, idOf(req), actorOf(req)));
-  post("/api/shop/admin/campaigns/:id/archive", (db, req) => archiveCampaign(db, idOf(req), actorOf(req)));
+  post("/api/shop/admin/campaigns/:id/archive", async (db, req) => {
+    const r = await archiveCampaign(db, idOf(req), actorOf(req));
+    if (r.ok) {
+      const mas = (r.value.published || r.value.draft).products.map((p) => p.ma);
+      await markFbCatalogNeedsRepublish(db, mas, "campaign-archive").catch(() => {});
+    }
+    return r;
+  });
   app.delete(
     "/api/shop/admin/campaigns/:id",
     ...(manage as []),

@@ -10,6 +10,10 @@ import {
   resolveShopDisplayTon,
 } from "../shopVariantGroup.js";
 import { shopStockHoldEnabled, sumHeldQtyByMa } from "./stockHold.js";
+import {
+  didStockCrossZeroBoundary,
+  markFbCatalogNeedsRepublish,
+} from "../shopFacebookCatalog/republishHook.js";
 
 export type StockDeductResult = {
   ok: boolean;
@@ -193,6 +197,7 @@ export async function applyShopOrderStockDeduct(
   const branchId = shopBranchId();
   const shortfall: string[] = [];
   const updated: string[] = [];
+  const zeroedMas: string[] = [];
   const errors: string[] = [];
   const now = new Date().toISOString();
 
@@ -263,6 +268,9 @@ export async function applyShopOrderStockDeduct(
         }
       }
 
+      const prevTon = readTon(p);
+      let nextTon = readTon(doc as Record<string, unknown>);
+
       if (Array.isArray((doc as any).inventories) && (doc as any).inventories.length) {
         const inv: Inv[] = ((doc as any).inventories as Inv[]).map((x) => ({
           ...x,
@@ -287,6 +295,7 @@ export async function applyShopOrderStockDeduct(
           }
         }
         const ton = sumOnHand(inv);
+        nextTon = ton;
         const $set: Record<string, unknown> = {
           inventories: inv,
           updatedAt: now,
@@ -300,10 +309,17 @@ export async function applyShopOrderStockDeduct(
       }
 
       updated.push(ma);
+      if (didStockCrossZeroBoundary(prevTon, nextTon)) {
+        zeroedMas.push(ma);
+      }
     } catch (e: any) {
       errors.push(`${ma}:${e?.message || e}`);
       shortfall.push(ma);
     }
+  }
+
+  if (zeroedMas.length) {
+    await markFbCatalogNeedsRepublish(mainDb, zeroedMas, "order-stock-out").catch(() => {});
   }
 
   return {

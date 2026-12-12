@@ -39,6 +39,7 @@ const OPS_COLS = new Set([
   APPLICATIONS_COL,
   ADMIN_NOTIFICATIONS,
   ADMIN_NOTIFICATION_READS,
+  "aloha_shop_fb_catalog",
 ]);
 
 function resolveAdminKey(req: AuthRequest): string {

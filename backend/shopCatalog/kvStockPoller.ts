@@ -14,6 +14,10 @@ import { sumInventoriesOnHand } from "../utils/productTon.js";
 import { syncBus } from "../syncBus.js";
 import { planKvActiveChanges, type KvActiveDoc } from "./kvActiveSync.js";
 import { resolveShopKvBranchId } from "../shopOrders/kvPush.js";
+import {
+  didStockCrossZeroBoundary,
+  markFbCatalogNeedsRepublish,
+} from "../shopFacebookCatalog/republishHook.js";
 
 const STATE_COL = "aloha_shop_sync_state";
 const SYNC_KEY = "kv_stock";
@@ -253,6 +257,7 @@ export async function runShopKvStockPoll(
     let reactivated = 0;
     let blockedDeletes = 0;
     const changedIds: string[] = [];
+    const fbDirtyMas: string[] = [];
 
     if (byMa.size) {
       // Mã KV giữ nguyên hoa/thường («50k») — doc shop có thể lưu mã gốc hoặc mã HOA.
@@ -283,6 +288,7 @@ export async function runShopKvStockPoll(
         if (c.isActive) reactivated += 1;
         else deactivated += 1;
         changedIds.push(c.ma);
+        fbDirtyMas.push(c.ma);
       }
       if (plan.changes.length || blockedDeletes) {
         console.log(
@@ -302,12 +308,19 @@ export async function runShopKvStockPoll(
         }
         // Chỉ ghi nếu có thay đổi thực sự (tránh bump updatedAt vô ích)
         let changed = false;
+        let fbDirty = false;
         for (const [k, v] of Object.entries($set)) {
           if (k === "updatedAt") continue;
           const prev = (doc as any)[k];
           if (Number(prev) !== Number(v) && prev !== v) {
             changed = true;
-            break;
+            if (k === "ton" || k === "onHand") {
+              if (didStockCrossZeroBoundary(Number(prev) || 0, Number(v) || 0)) {
+                fbDirty = true;
+              }
+            } else {
+              fbDirty = true;
+            }
           }
         }
         if (!changed) {
@@ -321,6 +334,7 @@ export async function runShopKvStockPoll(
           },
         });
         changedIds.push(ma);
+        if (fbDirty) fbDirtyMas.push(ma);
       }
 
       if (ops.length) {
@@ -339,6 +353,9 @@ export async function runShopKvStockPoll(
       syncBus.publish(["aloha_products"], opts?.source || "kv-stock-poll", {
         ids: changedIds.slice(0, 200),
       });
+    }
+    if (fbDirtyMas.length) {
+      await markFbCatalogNeedsRepublish(db, fbDirtyMas, "kv-stock-poll").catch(() => {});
     }
 
     const result: KvStockPollResult = {

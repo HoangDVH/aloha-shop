@@ -20,6 +20,7 @@ import {
   PanelLeftOpen,
   Percent,
   Search,
+  Share2,
   Shield,
   ShoppingBag,
   Sparkles,
@@ -35,6 +36,8 @@ import { useAdminBadgeCounts } from "@/components/admin/shell/AdminOpsSync";
 import { WEBSITE_SECTIONS, websiteSection } from "@/components/admin/website/navigation";
 import { adminFetch } from "@/components/admin/api/adminFetch";
 import { QUOTE_COUNT_EVENT } from "@/components/admin/website/inquiries/QuoteRequestsAdmin";
+import { useQuery } from "@tanstack/react-query";
+import { fbCatalogKeys, fetchFbCatalogCounts } from "@/components/admin/facebookCatalog/api";
 
 const PROMOTIONS_SUB = [
   { href: "/admin/uu-dai?tab=campaigns", tab: "campaigns", label: "Chiến dịch", Icon: CalendarHeart },
@@ -106,6 +109,15 @@ export function AdminSidebar({
   const websiteMenuId = useId();
   const [newQuotes, setNewQuotes] = useState(0);
   const websiteTab = websiteSection(searchParams?.get("tab")).tab;
+
+  const fbSummaryQuery = useQuery({
+    queryKey: fbCatalogKeys.summary,
+    queryFn: () => fetchFbCatalogCounts(),
+    staleTime: 60_000,
+  });
+  const fbBadgeCount =
+    (fbSummaryQuery.data?.counts?.needs_republish || 0) +
+    (fbSummaryQuery.data?.counts?.failed || 0);
 
   useEffect(() => {
     if (onWebsite) setWebsiteOpen(true);
@@ -395,6 +407,15 @@ export function AdminSidebar({
               </div>
             )}
           </div>
+        )}
+
+        {/* 5.5. Facebook Catalog */}
+        {renderSingleItem(
+          "/admin/facebook-catalog",
+          "Facebook Catalog",
+          Share2,
+          pathname.startsWith("/admin/facebook-catalog"),
+          fbBadgeCount
         )}
 
         {/* 6. Ưu đãi & Voucher */}

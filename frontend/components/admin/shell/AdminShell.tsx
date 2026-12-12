@@ -24,6 +24,7 @@ function getAdminSectionTitle(path: string): string {
   if (path.startsWith("/admin/ctv")) return "Quản lý CTV";
   if (path.startsWith("/admin/si")) return "Quản lý sỉ";
   if (path.startsWith("/admin/website")) return "Website bán hàng";
+  if (path.startsWith("/admin/facebook-catalog")) return "Facebook Catalog";
   if (path.startsWith("/admin/uu-dai")) return "Ưu đãi & Voucher";
   if (path.startsWith("/admin/tuyen-dung/ho-so")) return "Hồ sơ ứng viên tuyển dụng";
   if (path.startsWith("/admin/tuyen-dung/viec-lam")) return "Tin tuyển dụng";

@@ -1,4 +1,5 @@
 import type { Db } from "mongodb";
+import { markFbCatalogNeedsRepublish } from "../shopFacebookCatalog/republishHook.js";
 
 export function kvProductId(doc: Record<string, any>): string {
   const raw = doc.id ?? doc.Id ?? doc.kvId;
@@ -88,6 +89,7 @@ export async function reconcileKvIdentities(db: Db, liveProducts: Record<string,
       } });
     }
     changed.push(...family.map(d => String(d.ma)), plan.ma);
+    await markFbCatalogNeedsRepublish(db, [plan.ma, ...family.map(d => String(d.ma))], "kv-identity-reconcile").catch(() => {});
   }
   return [...new Set(changed)];
 }

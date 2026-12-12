@@ -630,6 +630,7 @@ export function AdminOpsSync({ enabled }: { enabled: boolean }) {
       }
       if (cols.some((c) => c.includes("product") || c.includes("catalog"))) {
         void qc.invalidateQueries({ queryKey: ["admin", "products"] });
+        void qc.invalidateQueries({ queryKey: ["admin", "facebook-catalog"] });
       }
       if (cols.some((c) => c.includes("account"))) {
         void qc.invalidateQueries({ queryKey: ["admin", "accounts"] });

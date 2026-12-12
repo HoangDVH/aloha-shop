@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isValidCheckoutPhone } from "../../shared/checkoutPhone.js";
 
-export const MAX_SHOWCASE_ITEMS = 50;
+export const MAX_SHOWCASE_ITEMS = 1000;
 
 export const ShowcasePackageOptionSchema = z.object({
   id: z.string().trim().min(1).max(60),
@@ -38,6 +38,7 @@ export const ShowcaseItemInputSchema = z.object({
   retailLabel: z.string().trim().max(120).optional().default(""),
   retailShippingMode: z.enum(["auto", "free", "subsidy", "fixed"]).optional().default("auto"),
   retailShippingFee: z.number().min(0).max(50_000_000).optional().default(0),
+  hiddenFromFeed: z.boolean().optional().default(false),
   packages: z.array(ShowcasePackageOptionSchema).max(10).optional().default([]),
 });
 
