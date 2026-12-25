@@ -35,6 +35,7 @@ const RESERVED_ROOT = new Set([
   "don-hang",
   "gio-hang",
   "page",
+  "privacy-policy",
   "products",
   "sp",
   "tai-khoan",
