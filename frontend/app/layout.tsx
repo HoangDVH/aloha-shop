@@ -47,6 +47,7 @@ export async function generateMetadata(): Promise<Metadata> {
       ...(verification ? { google: verification } : {}),
       other: {
         "zalo-platform-site-verification": "NVwcADVw3G4ms8TNplWF2XFmWZN_XbXkDZCt",
+        "facebook-domain-verification": "cq5zux0xurp0hkqhbdras9k0sej5m7",
       },
     },
     openGraph: {
